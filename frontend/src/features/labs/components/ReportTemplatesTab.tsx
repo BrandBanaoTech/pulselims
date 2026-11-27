@@ -1,5 +1,6 @@
 import ReportTemplate from "@/features/reports/ReportTemplate";
 import { LabResponse } from "../api/lab.service";
+import { ReportTemplates } from "@/features/templates/components/ReportTemplateSelector";
 
 interface ReportTemplateTabProps {
   labData: LabResponse;
@@ -19,7 +20,8 @@ export default function ReportTemplateTab({ labData }: ReportTemplateTabProps) {
 
   return (
     <div>
-        <ReportTemplate labData={labData} />
+      <ReportTemplates labData={labData} />
+        {/* <ReportTemplate labData={labData} /> */}
         {/* Header */}
         {/* {lablogo}
         {labadd.street_1}, 
