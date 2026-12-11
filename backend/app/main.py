@@ -7,7 +7,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from .core.rate_limit import limiter
 
-from app.routers import auth, lab, templates, membership, intake, user, testdictionary, adminui
+from app.routers import auth, lab, templates, membership, reports, intake, user, testdictionary, adminui
 from .core.config import settings
 
 
@@ -55,6 +55,7 @@ app.include_router(lab.router, prefix=f"{settings.API_V1_STR}", tags=["Laborator
 app.include_router(templates.router, prefix=f"{settings.API_V1_STR}", tags=["Templates"])
 app.include_router(testdictionary.router, prefix=f"{settings.API_V1_STR}", tags=["Test Dictionary"])
 app.include_router(intake.router, prefix=f"{settings.API_V1_STR}",  tags=["Intakes & Orders"])
+app.include_router(reports.router, prefix=f"{settings.API_V1_STR}", tags=["Reports"])
 # app.include_router(membership.router, prefix=f"{settings.API_V1_STR}", tags=["Staff Management"])
 app.include_router(user.router,  prefix=f"{settings.API_V1_STR}", tags=["Users"])
 # app.include_router(adminui.router, tags=["Admin UI"])
