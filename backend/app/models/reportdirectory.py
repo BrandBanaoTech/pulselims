@@ -18,3 +18,23 @@ class LabReportTemplate(Base):
     
     # Additional optional custom CSS variables
     custom_styles = Column(JSON, nullable=True)
+
+
+class ReportGroup(Base):
+    __tablename__ = "report_groups"
+
+    id = Column(Integer, primary_key=True, index=True)
+    lab_id = Column(Integer, unique=True, index=True)
+    name = Column(String, nullable=True)
+    is_on = Column(Integer, default=1)
+
+class ReportParameter(Base):
+    __tablename__ = "report_parameters"
+
+    id = Column(Integer, primary_key=True, index=True)
+    report_group = ForeignKey("report_groups.id", ondelete="CASCADE"), nullable=False
+    name = Column(String, nullable=False)
+    unit = Column(String, nullable=True)
+    reference_value = Column(String, nullable=True)
+    type = Column(String, nullable=True)
+    is_on = Column(Integer, default=1)

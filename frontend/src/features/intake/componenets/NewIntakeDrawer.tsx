@@ -184,16 +184,14 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
           updatePayload.test_ids = currentTestIds;
           updatePayload.tests = testCodes;
         }
-
-        if (paymentStatus !== intakeToEdit.payment_status) {
-          updatePayload.billing = {
-            payment_status: payment_status, 
-            payment_method: payment_method, 
-            discount_type: discount_type, 
-            discount_value: discount_value, 
-            paid_amount: paid_amount
-          };
-        }
+        
+        updatePayload.billing = {
+          payment_status: payment_status, 
+          payment_method: payment_method, 
+          discount_type: discount_type, 
+          discount_value: discount_value, 
+          paid_amount: paid_amount
+        };
 
         // If nothing was changed, notify the user and exit early
         if (Object.keys(updatePayload).length === 0) {
@@ -552,7 +550,7 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
               </h3>
 
               <div className="space-y-4">
-                {!isEditing && (
+                {/* {!isEditing && ( */}
                   <div>
                     <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1.5">Apply Discount</label>
                     <div className="flex gap-2">
@@ -571,7 +569,7 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
                       </div>
                     </div>
                   </div>
-                )}
+                {/* )} */}
                 
                 {/* Payment Mode & Status Controls */}
                 <div className="grid grid-cols-2 gap-3">
