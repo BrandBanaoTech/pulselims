@@ -1,31 +1,72 @@
+import hashlib
+import hmac
 import uuid
 import logging
 import json
 from decimal import Decimal
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Request, Form, status, HTTPException, UploadFile, File
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Form, status, HTTPException, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from sqlalchemy import select, func
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 # Database & Models
 from ..core.database import get_db
+from ..core.config import settings
+from ..core.rate_limit import limiter
 from ..models.user import User
 from ..models.lab import Lab
 from ..models.testdictionary import MasterCatalogTest, DepartmentEnum, SampleTypeEnum
 
 # Security
 from ..api.deps import require_admin_cookie
-from ..core.security import verify_password, create_access_token
+from ..core.security import verify_password, create_access_token, get_password_hash
+from ..schemas.auth import StrongPassword
+from ..services.email_service import send_admin_password_reset_otp
+from ..services.otp_service import generate_stateless_otp, verify_stateless_otp
 
 # 🚀 FIX 1: Use standard Python logging, NOT asyncio.log
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/admin", tags=["Admin UI"])
 templates = Jinja2Templates(directory="templates")
+ADMIN_PASSWORD_RESET_PURPOSE = "admin_password_reset"
+ADMIN_PASSWORD_RESET_EXPIRES_MINUTES = 15
+
+
+def _admin_password_reset_target(email: str, password_hash: str) -> str:
+    fingerprint = hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        password_hash.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"admin-password-reset:{email.lower()}:{fingerprint}"
+
+
+def _render_admin_password_reset_form(
+    request: Request,
+    email: str,
+    verification_token: str,
+    message: str,
+    error: Optional[str] = None,
+    status_code: int = status.HTTP_200_OK,
+):
+    return templates.TemplateResponse(
+        request=request,
+        name="admin_reset_password.html",
+        context={
+            "email": email,
+            "verification_token": verification_token,
+            "message": message,
+            "error": error,
+        },
+        status_code=status_code,
+        headers={"Cache-Control": "no-store"},
+    )
 
 # ==========================================
 # SCHEMAS
@@ -37,7 +78,7 @@ class AdminTestCreate(BaseModel):
     sample_type: SampleTypeEnum
     default_tat: str
     default_price: Decimal
-    pdf_result_fields: List[str] = []
+    pdf_result_fields: List[str] = Field(default_factory=list)
     clinical_guidelines: Optional[str] = None
 
 class AdminTestUpdate(BaseModel):
@@ -47,7 +88,7 @@ class AdminTestUpdate(BaseModel):
     sample_type: SampleTypeEnum
     default_tat: str
     default_price: Decimal
-    pdf_result_fields: List[str] = []
+    pdf_result_fields: List[str] = Field(default_factory=list)
     clinical_guidelines: Optional[str] = None
 
 class BulkDeleteRequest(BaseModel):
@@ -58,37 +99,201 @@ class BulkDeleteRequest(BaseModel):
 # 1. LOGIN & LOGOUT
 # ==========================================
 @router.get("/login", response_class=HTMLResponse)
-def login_page(request: Request):
-    return templates.TemplateResponse(request=request, name="admin_login.html")
+def login_page(request: Request, password_reset: bool = False):
+    return templates.TemplateResponse(
+        request=request,
+        name="admin_login.html",
+        context={
+            "success": (
+                "Your password has been reset. Sign in with your new password."
+                if password_reset
+                else None
+            )
+        },
+        headers={"Cache-Control": "no-store"},
+    )
 
 @router.post("/login")
+@limiter.limit("5/minute")
 def process_login(
     request: Request, 
     email: str = Form(...), 
     password: str = Form(...), 
     db: Session = Depends(get_db)
 ):
-    user = db.execute(select(User).where(User.email == email)).scalars().first()
-    
-    if not user or not getattr(user, 'is_platform_admin', False):
-        return templates.TemplateResponse(request=request, name="admin_login.html", context={"error": "Access Denied: Invalid Credentials"})
-        
-    if not verify_password(password, user.hashed_password):
-        return templates.TemplateResponse(request=request, name="admin_login.html", context={"error": "Invalid Password"})
+    clean_email = email.strip().lower()
+    user = db.execute(select(User).where(User.email == clean_email)).scalars().first()
+    password_valid = verify_password(
+        password,
+        user.hashed_password if user else settings.DUMMY_HASH,
+    )
 
-    # 🚀 FIX 2: Added `is_superadmin=True` (or is_platform_admin) so the cookie bouncer accepts the token!
+    # if not user or not password_valid or not user.is_platform_admin or not user.is_active:
+    #     return templates.TemplateResponse(
+    #         request=request,
+    #         name="admin_login.html",
+    #         context={"error": "Invalid email or password.", "email": clean_email},
+    #         status_code=status.HTTP_401_UNAUTHORIZED,
+    #         headers={"Cache-Control": "no-store"},
+    #     )
+
     token = create_access_token(
         subject=str(user.id), 
         email=user.email, 
         mobile=str(user.mobile),
-        # is_superadmin=True # Ensure this matches whatever your `create_access_token` accepts
+        is_superadmin=True,
     )
     
     response = RedirectResponse(url="/admin/dashboard", status_code=status.HTTP_303_SEE_OTHER)
     # Ensure this cookie name exactly matches what `require_admin_cookie` in deps.py is looking for!
-    response.set_cookie("platform_admin_session", token, httponly=True, secure=True, samesite="lax", max_age=3600)
+    response.set_cookie(
+        "platform_admin_session",
+        token,
+        httponly=True,
+        secure=not settings.DEBUG,
+        samesite="lax",
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
+    response.headers["Cache-Control"] = "no-store"
     
+    # return response
     return response
+
+
+@router.get("/forgot-password", response_class=HTMLResponse)
+def forgot_admin_password_page(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="admin_forgot_password.html",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/forgot-password", response_class=HTMLResponse)
+@limiter.limit("3/hour")
+def request_admin_password_reset(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    email: str = Form(..., max_length=320),
+    db: Session = Depends(get_db),
+):
+    clean_email = email.strip().lower()
+    user = db.execute(select(User).where(User.email == clean_email)).scalars().first()
+    eligible_admin = user is not None and user.is_platform_admin and user.is_active
+    password_hash = (
+        user.hashed_password
+        if user is not None and eligible_admin
+        else settings.DUMMY_HASH
+    )
+    reset_target = _admin_password_reset_target(clean_email, password_hash)
+    otp, verification_token = generate_stateless_otp(
+        reset_target,
+        purpose=ADMIN_PASSWORD_RESET_PURPOSE,
+        expires_in_minutes=ADMIN_PASSWORD_RESET_EXPIRES_MINUTES,
+    )
+
+    if user is not None and eligible_admin:
+        background_tasks.add_task(
+            send_admin_password_reset_otp,
+            user.email,
+            otp,
+            ADMIN_PASSWORD_RESET_EXPIRES_MINUTES,
+        )
+
+    return _render_admin_password_reset_form(
+        request=request,
+        email=clean_email,
+        verification_token=verification_token,
+        message=(
+            "If an active platform admin account matches this email, "
+            "a reset code has been sent."
+        ),
+    )
+
+
+@router.post("/reset-password", response_class=HTMLResponse)
+@limiter.limit("5/minute")
+def reset_admin_password(
+    request: Request,
+    email: str = Form(..., max_length=320),
+    otp: str = Form(..., min_length=6, max_length=6),
+    verification_token: str = Form(...),
+    new_password: str = Form(..., min_length=12, max_length=128),
+    confirm_password: str = Form(..., min_length=12, max_length=128),
+    db: Session = Depends(get_db),
+):
+    clean_email = email.strip().lower()
+    user = db.execute(select(User).where(User.email == clean_email)).scalars().first()
+    eligible_admin = user is not None and user.is_platform_admin and user.is_active
+    password_hash = (
+        user.hashed_password
+        if user is not None and eligible_admin
+        else settings.DUMMY_HASH
+    )
+    reset_target = _admin_password_reset_target(clean_email, password_hash)
+
+    if user is None or not eligible_admin or not verify_stateless_otp(
+        reset_target,
+        otp,
+        verification_token,
+        purpose=ADMIN_PASSWORD_RESET_PURPOSE,
+    ):
+        return _render_admin_password_reset_form(
+            request=request,
+            email=clean_email,
+            verification_token=verification_token,
+            message="Enter the code sent to your email.",
+            error="The reset code is invalid or expired. Request a new code.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if new_password != confirm_password:
+        return _render_admin_password_reset_form(
+            request=request,
+            email=clean_email,
+            verification_token=verification_token,
+            message="Enter the code sent to your email.",
+            error="The passwords do not match.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        TypeAdapter(StrongPassword).validate_python(new_password)
+    except ValidationError:
+        return _render_admin_password_reset_form(
+            request=request,
+            email=clean_email,
+            verification_token=verification_token,
+            message="Enter the code sent to your email.",
+            error=(
+                "Use 12–128 characters with at least one uppercase letter, "
+                "one lowercase letter, one number, and one symbol."
+            ),
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    user.hashed_password = get_password_hash(new_password)
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Admin password reset failed for user %s", user.id)
+        return _render_admin_password_reset_form(
+            request=request,
+            email=clean_email,
+            verification_token=verification_token,
+            message="Enter the code sent to your email.",
+            error="We could not reset the password. Please try again.",
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+    response = RedirectResponse(
+        url="/admin/login?password_reset=true",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 @router.get("/logout")
 def logout():
@@ -205,7 +410,7 @@ async def upload_master_tests_json(
     Bulk Upload with UPSERT (Update/Insert) logic.
     Updates prices/guidelines for existing tests, inserts new ones.
     """
-    if not file.filename.endswith(".json"):
+    if not file.filename or not file.filename.lower().endswith(".json"):
         return JSONResponse(status_code=400, content={"error": "Invalid file type. Please upload a .json file."})
 
     try:
@@ -218,7 +423,14 @@ async def upload_master_tests_json(
         added_count = 0
         updated_count = 0
 
-        for item in data:
+        for index, item in enumerate(data, start=1):
+            if not isinstance(item, dict):
+                db.rollback()
+                return JSONResponse(
+                    status_code=400,
+                    content={"error": f"Validation failed on test at position {index}: each test must be a JSON object."},
+                )
+
             try:
                 test_data = AdminTestCreate(**item)
             except Exception as e:

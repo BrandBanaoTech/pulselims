@@ -99,7 +99,7 @@
                         <td class="px-6 py-4 whitespace-nowrap">
                             <!-- Toggle Super Admin -->
                             <div class="relative inline-block w-12 mr-2 align-middle select-none transition duration-200 ease-in">
-                                <input type="checkbox" onchange="toggleApi(this, '/admin/api/users/{{ user.id }}/toggle-admin')" class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer" {% if user.is_superadmin %}checked{% endif %}/>
+                                <input type="checkbox" onchange="toggleApi(this, '/admin/api/users/{{ user.id }}/toggle-admin')" class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer" {% if user.is_platform_admin %}checked{% endif %}/>
                                 <label class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"><div class="toggle-circle"></div></label>
                             </div>
                         </td>
@@ -467,7 +467,7 @@
                 const data = await response.json();
                 
                 if (response.ok) {
-                    alert(`Upload Complete!\n✅ Added: ${data.added}\n⏭️ Skipped (Duplicates): ${data.skipped}`);
+                    alert(`Upload Complete!\n✅ Added: ${data.added}\n🔄 Updated: ${data.updated}`);
                     window.location.reload();
                 } else {
                     showToast(data.error || "Failed to upload tests");

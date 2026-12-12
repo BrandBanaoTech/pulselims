@@ -13,7 +13,11 @@ OTP_SECRET_KEY = settings.SECRET_KEY
 ALGORITHM = settings.ALGORITHM
 OTP_EXPIRY_MINUTES = settings.ACCESS_TOKEN_EXPIRE_MINUTES
 
-def generate_stateless_otp(target: str) -> tuple[str, str]:
+def generate_stateless_otp(
+    target: str,
+    purpose: str | None = None,
+    expires_in_minutes: int | None = None,
+) -> tuple[str, str]:
     """
     Generates a 6-digit OTP and a cryptographic verification token.
     Returns: (plain_otp, verification_token)
@@ -26,12 +30,19 @@ def generate_stateless_otp(target: str) -> tuple[str, str]:
     otp_hash = hashlib.sha256((plain_otp + OTP_SECRET_KEY).encode('utf-8')).hexdigest()
     
     # 3. Create a short-lived payload
-    expire = datetime.now(timezone.utc) + timedelta(minutes=OTP_EXPIRY_MINUTES)
+    if expires_in_minutes is not None and expires_in_minutes <= 0:
+        raise ValueError("OTP expiry must be a positive number of minutes.")
+
+    expire = datetime.now(timezone.utc) + timedelta(
+        minutes=expires_in_minutes or OTP_EXPIRY_MINUTES
+    )
     payload = {
         "sub": target.lower(), # The phone number or email
         "otp_hash": otp_hash,  # The mathematical proof of the OTP
         "exp": expire
     }
+    if purpose is not None:
+        payload["purpose"] = purpose
     
     # 4. Sign the payload into a JWT Verification Token
     verification_token = jwt.encode(payload, OTP_SECRET_KEY, algorithm=ALGORITHM)
@@ -39,7 +50,12 @@ def generate_stateless_otp(target: str) -> tuple[str, str]:
     return plain_otp, verification_token
 
 
-def verify_stateless_otp(target: str, plain_otp: str, verification_token: str) -> bool:
+def verify_stateless_otp(
+    target: str,
+    plain_otp: str,
+    verification_token: str,
+    purpose: str | None = None,
+) -> bool:
     """
     Verifies the user's OTP entirely mathematically. Zero database lookups.
     """
@@ -49,6 +65,8 @@ def verify_stateless_otp(target: str, plain_otp: str, verification_token: str) -
         
         # 2. Verify target matches (Prevents a hacker from using a Mobile Token to verify an Email)
         if payload.get("sub") != target.lower():
+            return False
+        if payload.get("purpose") != purpose:
             return False
             
         # 3. Re-hash the OTP that the user typed in

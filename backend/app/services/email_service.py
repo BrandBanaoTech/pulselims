@@ -116,6 +116,55 @@ async def send_registration_otp(target_email: EmailStr, otp_code: str):
         logger.error("HTTP API Failure during OTP dispatch for %s", masked, exc_info=True)
 
 
+async def send_admin_password_reset_otp(
+    target_email: EmailStr,
+    otp_code: str,
+    expires_in_minutes: int,
+):
+    """Send an OTP used only to reset a platform administrator's password."""
+    html_content = f"""
+    <!DOCTYPE html>
+    <html>
+    <body style="background-color:#f8fafc;padding:40px 20px;font-family:Arial,sans-serif;">
+        <div style="background:#fff;max-width:500px;margin:0 auto;padding:32px;border:1px solid #e2e8f0;border-radius:12px;">
+            <h1 style="color:#0f766e;">PulseLIMS</h1>
+            <h2>Password reset request</h2>
+            <p>Use this one-time code to reset your platform administrator password:</p>
+            <p style="font-family:monospace;font-size:36px;font-weight:bold;letter-spacing:8px;color:#0f766e;">{otp_code}</p>
+            <p>This code expires in {expires_in_minutes} minutes. Do not share it with anyone.</p>
+            <p>If you did not request a password reset, you can ignore this email.</p>
+        </div>
+    </body>
+    </html>
+    """
+    payload = {
+        "api_token": settings.GOOGLE_MAIL_TOKEN,
+        "to": target_email,
+        "subject": "Your PulseLIMS administrator password reset code",
+        "html_content": html_content,
+    }
+    masked = mask_email(target_email)
+
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                settings.GOOGLE_MAIL_WEBHOOK,
+                json=payload,
+                timeout=15.0,
+                follow_redirects=True,
+            )
+            response.raise_for_status()
+            response_data = response.json()
+            if not response_data.get("success"):
+                logger.error(
+                    "Password reset email rejected by Google Webhook for %s: %s",
+                    masked,
+                    response_data.get("error"),
+                )
+    except Exception:
+        logger.error("Password reset email dispatch failed for %s", masked, exc_info=True)
+
+
 # ==========================================
 # 2. THE SECURITY ALERT TEMPLATE & SENDER
 # ==========================================

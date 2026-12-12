@@ -99,6 +99,24 @@ class LabTest(Base):
         return self.master_test.pdf_result_fields if self.master_test else []
 
 
+# class LabTestParameter(Base):
+#     __tablename__ = "lab_test_parameters"
+
+#     id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+#     lab_test_id = Column(Uuid(as_uuid=True), ForeignKey("lab_tests.id", ondelete="CASCADE"), nullable=False, index=True)
+    
+#     name = Column(String, nullable=False)
+#     unit = Column(String, nullable=True)
+#     reference_value = Column(String, nullable=True)
+#     is_active = Column(Boolean, default=True, index=True)
+
+#     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+#     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+#     # Relationships
+#     lab_test = relationship("LabTest", back_populates="testparameters")
+
+
 class DailyStats(Base):
     """
     High-performance daily counter for multi-tenant accession numbers.

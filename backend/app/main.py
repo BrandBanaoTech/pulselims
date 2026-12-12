@@ -58,7 +58,7 @@ app.include_router(intake.router, prefix=f"{settings.API_V1_STR}",  tags=["Intak
 app.include_router(reports.router, prefix=f"{settings.API_V1_STR}", tags=["Reports"])
 # app.include_router(membership.router, prefix=f"{settings.API_V1_STR}", tags=["Staff Management"])
 app.include_router(user.router,  prefix=f"{settings.API_V1_STR}", tags=["Users"])
-# app.include_router(adminui.router, tags=["Admin UI"])
+app.include_router(adminui.router, tags=["Admin UI"])
 
 # ==========================================
 # 4. HEALTH CHECK (For Load Balancers/Cloud)
