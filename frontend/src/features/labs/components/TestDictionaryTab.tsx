@@ -30,7 +30,8 @@ type SampleType =
   | "Tissue/Swab" | "Body Fluid" | "CSF";
 
 interface LabTest {
-  pdf_result_fields: never[];
+  pdf_result_fields: string[];
+  parameters: TestParameter[];
   id: string; // UUID string
   master_test_id?: string | null;
   loinc_code?: string | null;
@@ -44,6 +45,46 @@ interface LabTest {
   is_active: boolean;
 }
 
+interface TestParameter {
+  id: string;
+  master_parameter_id?: string;
+  name: string;
+  unit?: string | null;
+  reference_value?: string | null;
+  reference_low?: number | null;
+  reference_high?: number | null;
+  lab_unit?: string | null;
+  lab_reference_value?: string | null;
+  lab_reference_low?: number | null;
+  lab_reference_high?: number | null;
+  is_active?: boolean;
+  value_type: "numeric" | "text";
+  is_required: boolean;
+  display_order: number;
+}
+
+interface ParameterOverride {
+  master_parameter_id: string;
+  unit: string;
+  reference_value: string;
+  reference_low: string;
+  reference_high: string;
+  is_active: boolean;
+}
+
+interface MasterCatalogApiTest {
+  id: string;
+  loinc_code: string | null;
+  official_name: string;
+  department: Department;
+  sample_type: SampleType;
+  default_tat: string;
+  default_price: number;
+  pdf_result_fields: string[];
+  parameters: TestParameter[];
+  clinical_guidelines: string | null;
+}
+
 interface MasterCatalogTest {
   id?: string; // UUID from backend (None if from NIH API)
   loinc: string;
@@ -54,6 +95,7 @@ interface MasterCatalogTest {
   defaultTat: string;
   defaultPrice: number;
   pdfResultFields: string[];
+  parameters: TestParameter[];
   clinicalGuidelines: string;
   source: "Curated" | "NIH-API";
 }
@@ -68,6 +110,16 @@ const cleanLoincNameForIndianLab = (rawName: string) => {
     .replace(/in Serum or Plasma/gi, "")
     .replace(/in Blood/gi, "")
     .replace(/\s+/g, " ").trim();
+};
+
+const getReferenceIntervalLabel = (parameter: TestParameter) => {
+  if (parameter.reference_value) return parameter.reference_value;
+  if (parameter.reference_low != null && parameter.reference_high != null) {
+    return `${parameter.reference_low} - ${parameter.reference_high}`;
+  }
+  if (parameter.reference_low != null) return `>= ${parameter.reference_low}`;
+  if (parameter.reference_high != null) return `<= ${parameter.reference_high}`;
+  return "";
 };
 
 export function TestDictionaryTab() {
@@ -100,6 +152,10 @@ export function TestDictionaryTab() {
   const [editPrice, setEditPrice] = useState<number>(0);
   const [editTat, setEditTat] = useState<string>("");
   const [editGuidelines, setEditGuidelines] = useState<string>("");
+  const [editName, setEditName] = useState("");
+  const [editingLabTestId, setEditingLabTestId] = useState<string | null>(null);
+  const [parameterOverrides, setParameterOverrides] = useState<ParameterOverride[]>([]);
+  const [isPreviewEditing, setIsPreviewEditing] = useState(false);
 
   const [isSearchingApi, setIsSearchingApi] = useState(false);
   const [apiResults, setApiResults] = useState<MasterCatalogTest[]>([]);
@@ -114,36 +170,51 @@ export function TestDictionaryTab() {
   // ==========================================
   // FETCH LOCAL LAB TESTS (FastAPI GET)
   // ==========================================
-  const fetchLocalTests = useCallback(async () => {
-    if (!token) return;
-    try {
-      setIsFetchingLocal(true);
-      const res = await fetch(`${API_BASE_URL}/tests`, { headers: authHeaders });
-      if (!res.ok) throw new Error("Failed to load active tests");
-      const data = await res.json();
-      setLocalTests(data);
-      setLocalError(null);
-    } catch (err: any) {
-      setLocalError(err.message);
-    } finally {
-      setIsFetchingLocal(false);
-    }
+  const fetchLocalTests = useCallback(async (): Promise<LabTest[]> => {
+    if (!token) return [];
+    const res = await fetch(`${API_BASE_URL}/tests`, { headers: authHeaders });
+    if (!res.ok) throw new Error("Failed to load active tests");
+    return res.json() as Promise<LabTest[]>;
   }, [token, authHeaders]);
 
   useEffect(() => {
-    fetchLocalTests();
+    let active = true;
+    const loadTests = async () => {
+      try {
+        const tests = await fetchLocalTests();
+        if (active) {
+          setLocalTests(tests);
+          setLocalError(null);
+        }
+      } catch (err: unknown) {
+        if (active) {
+          setLocalError(err instanceof Error ? err.message : "Failed to load local tests.");
+        }
+      } finally {
+        if (active) setIsFetchingLocal(false);
+      }
+    };
+    void loadTests();
+    return () => {
+      active = false;
+    };
   }, [fetchLocalTests]);
+
+  const refreshLocalTests = async () => {
+    try {
+      setLocalTests(await fetchLocalTests());
+      setLocalError(null);
+    } catch (err: unknown) {
+      setLocalError(err instanceof Error ? err.message : "Failed to load local tests.");
+    }
+  };
 
   // ==========================================
   // REAL-TIME SEARCH (Backend DB vs NIH API)
   // ==========================================
   useEffect(() => {
     let active = true;
-    if (globalSearchQuery.trim().length < 2) {
-      setApiResults([]);
-      setIsSearchingApi(false);
-      return;
-    }
+    if (globalSearchQuery.trim().length < 2) return;
 
     const fetchData = async () => {
       setIsSearchingApi(true);
@@ -152,10 +223,10 @@ export function TestDictionaryTab() {
           // SEARCH 1: Securely hit your FastAPI Master Catalog
           const res = await fetch(`${API_BASE_URL}/tests/master-catalog?search=${encodeURIComponent(globalSearchQuery)}`, { headers: authHeaders });
           if (!res.ok) throw new Error("Catalog fetch failed");
-          const data = await res.json();
+          const data: MasterCatalogApiTest[] = await res.json();
           
           if (active) {
-            const formatted: MasterCatalogTest[] = data.map((item: any) => ({
+            const formatted: MasterCatalogTest[] = data.map((item) => ({
               id: item.id, // UUID from your database
               loinc: item.loinc_code || "N/A",
               officialName: item.official_name,
@@ -165,6 +236,7 @@ export function TestDictionaryTab() {
               defaultTat: item.default_tat,
               defaultPrice: item.default_price,
               pdfResultFields: item.pdf_result_fields || [],
+              parameters: item.parameters || [],
               clinicalGuidelines: item.clinical_guidelines || "No special preparation required.",
               source: "Curated"
             }));
@@ -203,6 +275,7 @@ export function TestDictionaryTab() {
                   defaultTat: "24 Hours",
                   defaultPrice: 500,
                   pdfResultFields: [cleanName],
+                  parameters: [],
                   clinicalGuidelines: "Follow standard clinical laboratory protocols.",
                   source: "NIH-API"
                };
@@ -243,21 +316,37 @@ export function TestDictionaryTab() {
         setSelectedGlobalTest(null);
         setGlobalSearchQuery("");
         setLocalTestCode("");
+        setEditName("");
+        setEditingLabTestId(null);
+        setParameterOverrides([]);
+        setIsPreviewEditing(false);
         setApiResults([]);
         setUseOnlineSearch(false);
       }, 300);
     }
   }, [isDrawerOpen]);
 
-  useEffect(() => {
-    if (selectedGlobalTest) {
-      setLocalTestCode(selectedGlobalTest.shortCode);
-      setEditPrice(selectedGlobalTest.defaultPrice);
-      setEditTat(selectedGlobalTest.defaultTat);
-      setEditGuidelines(selectedGlobalTest.clinicalGuidelines);
-      setFormIsActive(true);
-    }
-  }, [selectedGlobalTest]);
+  const chooseGlobalTest = (test: MasterCatalogTest | null) => {
+    setSelectedGlobalTest(test);
+    setIsPreviewEditing(false);
+    if (!test) return;
+
+    setLocalTestCode(test.shortCode);
+    setEditPrice(test.defaultPrice);
+    setEditTat(test.defaultTat);
+    setEditGuidelines(test.clinicalGuidelines);
+    setEditName(test.officialName);
+    setParameterOverrides(
+      test.parameters.map((parameter) => ({
+        master_parameter_id: parameter.master_parameter_id || parameter.id,
+        unit: parameter.lab_unit || "",
+        reference_value: parameter.lab_reference_value || "",
+        reference_low: parameter.lab_reference_low?.toString() || "",
+        reference_high: parameter.lab_reference_high?.toString() || "",
+        is_active: parameter.is_active ?? true,
+      }))
+    );
+  };
 
   // ==========================================
   // SECURE CRUD OPERATIONS
@@ -267,21 +356,33 @@ export function TestDictionaryTab() {
     
     setIsSaving(true);
     try {
-      // Create Payload matching FastAPI LabTestCreate Schema
+      const parameterPayload = parameterOverrides.map((parameter) => ({
+        master_parameter_id: parameter.master_parameter_id,
+        unit: parameter.unit.trim() || null,
+        reference_value: parameter.reference_value.trim() || null,
+        reference_low: parameter.reference_low === "" ? null : Number(parameter.reference_low),
+        reference_high: parameter.reference_high === "" ? null : Number(parameter.reference_high),
+        is_active: parameter.is_active,
+      }));
       const payload = {
         master_test_id: selectedGlobalTest.id || null, // None if from NIH API
         code: localTestCode,
-        name: selectedGlobalTest.officialName,
+        name: editName,
         department: selectedGlobalTest.department,
         sample_type: selectedGlobalTest.sampleType,
         price: editPrice,
         tat: editTat,
         guidelines: editGuidelines,
-        is_active: formIsActive
+        is_active: formIsActive,
+        parameter_overrides: parameterPayload,
       };
 
-      const res = await fetch(`${API_BASE_URL}/tests`, {
-        method: "POST",
+      const res = await fetch(
+        editingLabTestId
+          ? `${API_BASE_URL}/tests/${editingLabTestId}`
+          : `${API_BASE_URL}/tests`,
+        {
+        method: editingLabTestId ? "PUT" : "POST",
         headers: authHeaders,
         body: JSON.stringify(payload)
       });
@@ -291,11 +392,16 @@ export function TestDictionaryTab() {
         throw new Error(errorData.detail || "Failed to create test");
       }
 
-      const createdTest = await res.json();
-      setLocalTests(prev => [createdTest, ...prev]);
+      const savedTest = await res.json();
+      setLocalTests((prev) =>
+        editingLabTestId
+          ? prev.map((test) => (test.id === editingLabTestId ? savedTest : test))
+          : [savedTest, ...prev]
+      );
+      setIsPreviewEditing(false);
       setIsDrawerOpen(false);
-    } catch (err: any) {
-      alert(err.message); // In production, replace with a Toast notification
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Failed to save test");
     } finally {
       setIsSaving(false);
     }
@@ -308,14 +414,15 @@ export function TestDictionaryTab() {
       setOpenDropdownId(null);
 
       // Backend Update
-      await fetch(`${API_BASE_URL}/tests/${id}`, {
+      const response = await fetch(`${API_BASE_URL}/tests/${id}`, {
         method: "PUT",
         headers: authHeaders,
         body: JSON.stringify({ is_active: !currentStatus })
       });
+      if (!response.ok) throw new Error("Failed to update test status.");
     } catch (err) {
-      // Revert on failure
-      fetchLocalTests();
+      setLocalError(err instanceof Error ? err.message : "Failed to update test status.");
+      void refreshLocalTests();
     }
   };
 
@@ -330,7 +437,15 @@ export function TestDictionaryTab() {
         price: test.price,
         tat: test.tat,
         guidelines: test.guidelines,
-        is_active: test.is_active
+        is_active: test.is_active,
+        parameter_overrides: test.parameters.map((parameter) => ({
+          master_parameter_id: parameter.master_parameter_id || parameter.id,
+          unit: parameter.lab_unit || null,
+          reference_value: parameter.lab_reference_value || null,
+          reference_low: parameter.lab_reference_low ?? null,
+          reference_high: parameter.lab_reference_high ?? null,
+          is_active: parameter.is_active ?? true,
+        })),
       };
 
       const res = await fetch(`${API_BASE_URL}/tests`, {
@@ -344,7 +459,7 @@ export function TestDictionaryTab() {
       setLocalTests(prev => [duplicated, ...prev]);
       setOpenDropdownId(null);
     } catch (err) {
-      console.error(err);
+      console.error("Failed to duplicate test", err);
     }
   };
 
@@ -395,6 +510,14 @@ export function TestDictionaryTab() {
     return <TestTubes size={14} className="text-cyan-500" />;
   };
 
+  const handleGlobalSearchChange = (value: string) => {
+    setGlobalSearchQuery(value);
+    if (value.trim().length < 2) {
+      setApiResults([]);
+      setIsSearchingApi(false);
+    }
+  };
+
   return (
     <div className="flex flex-col h-[calc(100vh-120px)] w-full max-w-full animate-in fade-in duration-300">
       
@@ -407,7 +530,11 @@ export function TestDictionaryTab() {
           </p>
         </div>
         <button
-          onClick={() => setIsDrawerOpen(true)}
+        onClick={() => {
+          setEditingLabTestId(null);
+          setFormIsActive(true);
+          setIsDrawerOpen(true);
+        }}
           className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-lg shadow-sm transition-all active:scale-95 outline-none whitespace-nowrap"
         >
           <Plus size={16} strokeWidth={2.5} /> Add Parameter
@@ -433,7 +560,7 @@ export function TestDictionaryTab() {
             return (
               <button
                 key={dept}
-                onClick={() => setDeptFilter(dept as any)}
+                onClick={() => setDeptFilter(dept)}
                 className={`inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-md transition-all whitespace-nowrap outline-none ${
                   isActive ? "bg-slate-100 text-slate-900 shadow-sm ring-1 ring-slate-200/50" : "text-slate-500 hover:text-slate-700 hover:bg-slate-50"
                 }`}
@@ -560,7 +687,7 @@ export function TestDictionaryTab() {
                         <button 
                           onClick={() => {
                             // Populate drawer form from local test properties
-                            setSelectedGlobalTest({
+                            chooseGlobalTest({
                               id: test.master_test_id || undefined,
                               loinc: test.loinc_code || "",
                               officialName: test.name,
@@ -571,9 +698,10 @@ export function TestDictionaryTab() {
                               defaultTat: test.tat,
                               clinicalGuidelines: test.guidelines || "",
                               pdfResultFields: test.pdf_result_fields || [],
+                              parameters: test.parameters || [],
                               source: test.master_test_id ? "Curated" : "NIH-API"
                             });
-                            setLocalTestCode(test.code);
+                            setEditingLabTestId(test.id);
                             setFormIsActive(test.is_active);
                             setIsDrawerOpen(true);
                           }}
@@ -653,7 +781,7 @@ export function TestDictionaryTab() {
                       className="w-full pl-10 pr-10 py-3.5 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 shadow-sm transition-all"
                       placeholder={useOnlineSearch ? "Search global LOINC database..." : "Search Indian test catalog (e.g. CBC, Dengue)..."}
                       value={globalSearchQuery}
-                      onChange={(e) => setGlobalSearchQuery(e.target.value)}
+                      onChange={(e) => handleGlobalSearchChange(e.target.value)}
                     />
                     {isSearchingApi && (
                       <Loader2 size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-teal-600 animate-spin" />
@@ -688,7 +816,7 @@ export function TestDictionaryTab() {
                         apiResults.map((test, i) => (
                           <button 
                             key={`${test.loinc}-${i}`}
-                            onClick={() => setSelectedGlobalTest(test)}
+                            onClick={() => chooseGlobalTest(test)}
                             className="flex flex-col text-left px-4 py-3 hover:bg-teal-50/50 border-b border-slate-100 last:border-0 outline-none transition-colors group"
                           >
                             <div className="flex justify-between items-start w-full gap-2">
@@ -726,28 +854,41 @@ export function TestDictionaryTab() {
                         {selectedGlobalTest.source === "NIH-API" ? "Official LOINC Template Loaded" : "Master Template Loaded"}
                       </span>
                     </div>
-                    <button onClick={() => setSelectedGlobalTest(null)} className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 underline underline-offset-2 outline-none">
-                      Change Template
-                    </button>
+                    {!editingLabTestId && (
+                      <button onClick={() => chooseGlobalTest(null)} className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 underline underline-offset-2 outline-none">
+                        Change Template
+                      </button>
+                    )}
                   </div>
 
-                  <div className="bg-slate-200/50 p-4 rounded-xl border border-slate-200/80 shadow-inner overflow-hidden hidden sm:block">
+                  <div className="bg-slate-200/50 p-4 rounded-xl border border-slate-200/80 shadow-inner overflow-hidden">
                     <div className="flex items-center justify-between mb-3">
                       <h4 className="text-xs font-bold text-slate-600 flex items-center gap-1.5 uppercase tracking-wider">
-                        <FileSignature size={14}/> Result Report Preview
+                        <FileSignature size={14}/> Sample Report Preview
                       </h4>
+                      <button
+                        type="button"
+                        onClick={() => setIsPreviewEditing((editing) => !editing)}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-300 hover:text-teal-700"
+                      >
+                        {isPreviewEditing ? <CheckCircle2 size={13} /> : <FileEdit size={13} />}
+                        {isPreviewEditing ? "Done editing" : "Edit preview"}
+                      </button>
                     </div>
+                    <p className="mb-3 text-[10px] text-slate-500">
+                      Edit the test name and report parameters here. Use the include checkboxes to control which parameters appear in this lab&apos;s reports.
+                    </p>
                     
                     <div className="bg-white p-5 rounded-lg shadow-sm border border-slate-200 font-sans mx-auto max-w-[500px]">
-                      {selectedGlobalTest.clinicalGuidelines && selectedGlobalTest.clinicalGuidelines.length > 5 && (
+                      {editGuidelines ? (
                         <div className="mb-4 px-3 py-2 bg-amber-50 border border-amber-100/80 rounded-md text-[10px] text-amber-900 flex items-start gap-2">
                           <Info size={14} className="shrink-0 mt-0.5 text-amber-600" />
                           <div>
                             <strong className="font-bold block text-amber-800 mb-0.5">Pre-analytical Guidelines (Patient Prep):</strong>
-                            {selectedGlobalTest.clinicalGuidelines}
+                            {editGuidelines}
                           </div>
                         </div>
-                      )}
+                      ) : null}
 
                       <div className="flex items-center gap-3 border-b border-slate-100 pb-3 mb-4">
                         <img src={labLogoUrl} alt="Lab Logo" className="w-8 h-8 rounded-md shadow-sm border border-slate-100" />
@@ -761,27 +902,91 @@ export function TestDictionaryTab() {
                         <h6 className="text-[10px] font-bold uppercase tracking-widest mb-0.5" style={{ color: labThemeColor }}>
                           Investigation Panel
                         </h6>
-                        <p className="text-sm font-black text-slate-900 leading-tight">{selectedGlobalTest.officialName}</p>
+                        {isPreviewEditing ? (
+                          <input
+                            aria-label="Local report test name"
+                            value={editName}
+                            onChange={(event) => setEditName(event.target.value)}
+                            className="w-full rounded-md border border-slate-200 px-2.5 py-2 text-sm font-bold text-slate-900 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                          />
+                        ) : (
+                          <p className="text-sm font-black text-slate-900 leading-tight">{editName || selectedGlobalTest.officialName}</p>
+                        )}
                       </div>
 
                       <table className="w-full text-left text-[11px]">
                         <thead>
                           <tr className="border-b-2 border-slate-800 text-slate-500">
+                            <th className="pb-1.5 font-bold w-[8%]">Include</th>
                             <th className="pb-1.5 font-bold w-[45%]">Analyte / Parameter</th>
                             <th className="pb-1.5 font-bold w-[20%]">Result</th>
-                            <th className="pb-1.5 font-bold w-[15%]">Unit</th>
-                            <th className="pb-1.5 font-bold text-right w-[20%]">Ref. Interval</th>
+                            <th className="pb-1.5 font-bold w-[12%]">Unit</th>
+                            <th className="pb-1.5 font-bold text-right w-[15%]">Ref. Interval</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {selectedGlobalTest.pdfResultFields.map((field, i) => (
-                            <tr key={i} className="border-b border-slate-100 last:border-0 group">
-                              <td className="py-2 text-slate-800 font-semibold truncate pr-2" title={field}>{field}</td>
-                              <td className="py-2"><div className="w-8 h-3 bg-slate-100 rounded animate-pulse"></div></td>
-                              <td className="py-2 text-slate-400 text-[9px]">—</td>
-                              <td className="py-2 text-right text-slate-400 text-[9px]">—</td>
+                          {selectedGlobalTest.parameters.length ? (
+                            selectedGlobalTest.parameters.map((parameter, index) => {
+                              const override = parameterOverrides[index];
+                              const isActive = override?.is_active ?? true;
+                              const referenceInterval =
+                                override?.reference_value.trim() ||
+                                getReferenceIntervalLabel(parameter);
+                              return (
+                                <tr
+                                  key={parameter.id}
+                                  className={`border-b border-slate-100 last:border-0 ${isActive ? "" : "bg-slate-50 text-slate-400"}`}
+                                >
+                                  <td className="py-2">
+                                    <input
+                                      type="checkbox"
+                                      aria-label={`Include ${parameter.name} in report`}
+                                      checked={isActive}
+                                      onChange={(event) => setParameterOverrides((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, is_active: event.target.checked } : item))}
+                                      className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                                    />
+                                  </td>
+                                  <td className="py-2 text-slate-800 font-semibold pr-2">
+                                    {parameter.name}
+                                    {!isActive && <span className="ml-1 text-[9px] font-medium text-slate-400">Excluded</span>}
+                                  </td>
+                                  <td className="py-2"><div className="w-8 h-3 bg-slate-100 rounded"></div></td>
+                                  <td className="py-2 text-slate-500 text-[9px]">
+                                    {isPreviewEditing ? (
+                                      <input
+                                        aria-label={`${parameter.name} unit`}
+                                        value={override?.unit || ""}
+                                        placeholder={parameter.unit || "Enter lab-verified unit"}
+                                        onChange={(event) => setParameterOverrides((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, unit: event.target.value } : item))}
+                                        className="w-full min-w-14 rounded border border-slate-200 px-1.5 py-1 text-[10px] text-slate-800"
+                                      />
+                                    ) : (
+                                      override?.unit.trim() || parameter.unit || "No verified unit"
+                                    )}
+                                  </td>
+                                  <td className="py-2 text-right text-slate-500 text-[9px]">
+                                    {isPreviewEditing ? (
+                                      <input
+                                        aria-label={`${parameter.name} reference interval`}
+                                        value={override?.reference_value || ""}
+                                        placeholder={getReferenceIntervalLabel(parameter) || "Enter lab-verified interval"}
+                                        onChange={(event) => setParameterOverrides((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, reference_value: event.target.value } : item))}
+                                        className="w-full min-w-20 rounded border border-slate-200 px-1.5 py-1 text-right text-[10px] text-slate-800"
+                                      />
+                                    ) : (
+                                      referenceInterval || "No verified interval"
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          ) : (
+                            <tr>
+                              <td colSpan={5} className="py-4 text-center text-slate-500">
+                                No parameters are available for this test.
+                              </td>
                             </tr>
-                          ))}
+                          )}
                         </tbody>
                       </table>
 
@@ -790,57 +995,67 @@ export function TestDictionaryTab() {
                         <span>Dept: <span className="font-bold text-slate-500">{selectedGlobalTest.department}</span></span>
                       </div>
                     </div>
+                    <p className="mx-auto mt-3 max-w-[500px] text-[10px] leading-relaxed text-slate-500">
+                      Catalog values are used when available.{" "}
+                      <a href="https://loinc.org" target="_blank" rel="noreferrer" className="font-medium text-teal-700 underline">LOINC</a>{" "}
+                      identifies tests and{" "}
+                      <a href="https://ucum.org" target="_blank" rel="noreferrer" className="font-medium text-teal-700 underline">UCUM</a>{" "}
+                      standardizes units; reference intervals must be verified for the laboratory&apos;s method and patient population.
+                    </p>
                   </div>
 
-                  <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
-                    <div className="flex items-center gap-2 text-slate-800 mb-2 border-b border-slate-100 pb-3">
+                  <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <div className="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3 text-slate-800">
                       <Settings2 size={16} className="text-teal-600" />
-                      <span className="text-xs font-bold uppercase tracking-widest">Finalize Local Setup</span>
+                      <span className="text-xs font-bold uppercase tracking-widest">Local Test Setup</span>
                     </div>
-                    
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">Local Display Name</label>
-                      <input type="text" defaultValue={selectedGlobalTest.officialName} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 focus:bg-white transition-all" />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">Local Test Code <span className="text-rose-500">*</span></label>
-                        <input 
-                          type="text" 
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Local test code <span className="text-rose-500">*</span>
+                        <input
+                          aria-label="Local test code"
+                          type="text"
                           value={localTestCode}
-                          onChange={(e) => setLocalTestCode(e.target.value.toUpperCase())}
-                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-900 uppercase focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 focus:bg-white transition-all" 
-                          placeholder="e.g. LFT" 
+                          onChange={(event) => setLocalTestCode(event.target.value.toUpperCase())}
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm uppercase text-slate-900 focus:border-teal-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                          placeholder="e.g. LFT"
                         />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">Billing Rate (₹) <span className="text-rose-500">*</span></label>
-                        <div className="relative">
-                          <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-sm">₹</div>
-                          <input 
-                            type="number" 
-                            value={editPrice || ""}
-                            onChange={(e) => setEditPrice(Number(e.target.value))}
-                            className="w-full pl-7 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 focus:bg-white transition-all outline-none" 
-                            placeholder="0.00" 
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex justify-between">
-                        <span>Patient Prep Guidelines</span>
-                        <span className="text-[10px] font-normal text-slate-400">Visible to Front Desk</span>
                       </label>
-                      <textarea 
-                        value={editGuidelines}
-                        onChange={(e) => setEditGuidelines(e.target.value)}
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 focus:bg-white transition-all resize-none"
-                        rows={2}
-                      />
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Turnaround time
+                        <input
+                          aria-label="Turnaround time"
+                          type="text"
+                          value={editTat}
+                          onChange={(event) => setEditTat(event.target.value)}
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-teal-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                          placeholder="e.g. 6 Hrs"
+                        />
+                      </label>
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Billing rate (₹) <span className="text-rose-500">*</span>
+                        <input
+                          aria-label="Billing rate"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={editPrice || ""}
+                          onChange={(event) => setEditPrice(Number(event.target.value))}
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-900 focus:border-teal-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                          placeholder="0.00"
+                        />
+                      </label>
                     </div>
+                    <label className="mt-4 block text-xs font-semibold text-slate-700">
+                      Patient preparation guidelines
+                      <span className="ml-2 text-[10px] font-normal text-slate-400">Visible to front desk and shown in the report preview</span>
+                      <textarea
+                        value={editGuidelines}
+                        onChange={(event) => setEditGuidelines(event.target.value)}
+                        rows={2}
+                        className="mt-1.5 w-full resize-y rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-teal-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                      />
+                    </label>
                   </div>
                 </div>
               )}
@@ -863,7 +1078,7 @@ export function TestDictionaryTab() {
                   </button>
                   <button onClick={handleSaveToDictionary} disabled={isSaving} className="px-4 sm:px-6 py-2.5 text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-lg shadow-sm transition-all active:scale-95 outline-none flex items-center gap-2 disabled:opacity-50">
                     {isSaving ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} strokeWidth={2.5}/>}
-                    Save Parameter
+                    Save Test
                   </button>
                 </div>
               </div>

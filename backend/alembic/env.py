@@ -11,8 +11,15 @@ from app.core.database import Base
 from app.core.config import settings
 from app.models.user import User
 from app.models.lab import Lab, LabTest
+from app.models.intake import Intake
 from app.models.labmembership import LabMembership
-from app.models.testdictionary import MasterCatalogTest, DepartmentEnum, SampleTypeEnum
+from app.models.testdictionary import (
+    MasterCatalogParameter,
+    MasterCatalogTest,
+    DepartmentEnum,
+    SampleTypeEnum,
+)
+from app.models.report import LabReport, LabReportResult, LabTestParameterOverride
 
 # 1. ADD YOUR PROJECT ROOT TO PATH
 sys.path.append(os.getcwd())

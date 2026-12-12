@@ -1,6 +1,50 @@
-from typing import Optional
+from typing import Literal, Optional
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl, UUID4, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl, UUID4, field_validator, model_validator
+
+
+class CustomReportTemplate(BaseModel):
+    id: str = Field(..., min_length=8, max_length=80, pattern=r"^custom-[a-zA-Z0-9-]+$")
+    name: str = Field(..., min_length=1, max_length=80)
+    base_template_id: Literal[
+        "classic-clinical",
+        "modern-diagnostic",
+        "compact-results",
+        "preprinted-stationery",
+    ]
+    primary_color: str = Field(..., pattern=r"^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$")
+    accent_color: str = Field(..., pattern=r"^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$")
+
+    @field_validator("name")
+    @classmethod
+    def normalize_template_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Template name cannot be empty.")
+        return normalized
+
+
+class ReportTemplateSettings(BaseModel):
+    selected_template_id: str = Field("classic-clinical", min_length=1, max_length=80)
+    print_header: bool = True
+    print_footer: bool = True
+    custom_templates: list[CustomReportTemplate] = Field(default_factory=list, max_length=25)
+
+    @model_validator(mode="after")
+    def validate_template_selection(self) -> "ReportTemplateSettings":
+        template_ids = [template.id for template in self.custom_templates]
+        if len(template_ids) != len(set(template_ids)):
+            raise ValueError("Custom template IDs must be unique.")
+
+        built_in_ids = {
+            "classic-clinical",
+            "modern-diagnostic",
+            "compact-results",
+            "preprinted-stationery",
+        }
+        if self.selected_template_id not in built_in_ids and self.selected_template_id not in template_ids:
+            raise ValueError("Selected template must be a built-in or saved custom template.")
+        return self
 
 class Address(BaseModel):
     street_1: str = Field(..., max_length=255, description="Primary street address or building.")
@@ -93,6 +137,7 @@ class LabUpdate(BaseModel):
     report_footer_text: Optional[str] = None
     director_name: Optional[str] = None
     director_signature_url: Optional[HttpUrl] = None
+    report_template_settings: Optional[ReportTemplateSettings] = None
     
     is_active: Optional[bool] = Field(None, description="Allows owners to temporarily suspend a lab location.")
 
@@ -102,6 +147,7 @@ class LabResponse(LabBase):
     owner_id: UUID4 = Field(description="The UUID of the User who holds master billing/admin rights.")
     address: Address
     is_active: bool = Field(description="If false, API access for this lab's staff is halted.")
+    report_template_settings: Optional[ReportTemplateSettings] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
 

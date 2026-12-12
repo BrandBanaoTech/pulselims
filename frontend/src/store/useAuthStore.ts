@@ -9,8 +9,9 @@ export interface AuthUser {
   id: string;
   email: string;
   full_name: string;
-  mobile?: string;
+  mobile?: string | null;
   default_lab?: string | null;
+  default_lab_id?: string | null;
   role: string;
   permissions: string[]; // Standardized array for O(1) / O(N) access control
   theme_preference?: 'light' | 'dark' | 'system' | string;
@@ -53,7 +54,7 @@ export const useAuthStore = create<AuthState>()(
       setAuth: (token, activeLab, user) =>
         set({
           token,
-          activeLab: activeLab || user.default_lab || null,
+          activeLab: activeLab || user.default_lab_id || null,
           user,
         }),
 

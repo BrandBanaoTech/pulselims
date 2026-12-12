@@ -1,25 +1,38 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
+import { isAxiosError } from "axios";
 import { useAuthStore } from "@/store/useAuthStore";
 import { authService } from "../api/auth.service";
+import type { AuthTokenResponse } from "../api/auth.service";
+import { GoogleSignInButton } from "./GoogleSignInButton";
+import { LegalPoliciesModal, type LegalDocumentId } from "./LegalPoliciesModal";
+import { PhoneCountrySelector } from "./PhoneCountrySelector";
 import { registerFormSchema, RegisterFormValues } from "../schemas/register.schema";
 import { Loader2, AlertTriangle, ArrowRight, ArrowLeft, ShieldCheck, Mail, Eye, EyeOff } from "lucide-react"; 
 import { toast } from "@/lib/toast";
-
-// Market-ready, scalable country codes array
-const countryCodes = [
-  { code: '+91', flag: '🇮🇳', name: 'India' },
-];
+import { defaultPhoneCountry, parseNationalPhoneNumber, type PhoneCountryOption } from "@/lib/phone";
 
 // 🛡️ Enhanced Error Parser for FastAPI
-const parseApiError = (error: any, fallback: string) => {
-  const detail = error.response?.data?.detail;
+const parseApiError = (error: unknown, fallback: string) => {
+  if (!isAxiosError(error)) return fallback;
+  const data = error.response?.data as { detail?: unknown } | undefined;
+  const detail = data?.detail;
   if (typeof detail === "string") return detail;
-  if (Array.isArray(detail) && detail.length > 0 && detail[0].msg) return detail[0].msg;
+  if (
+    Array.isArray(detail) &&
+    detail.length > 0 &&
+    typeof detail[0] === "object" &&
+    detail[0] !== null &&
+    "msg" in detail[0] &&
+    typeof detail[0].msg === "string"
+  ) {
+    return detail[0].msg;
+  }
   return fallback;
 };
 
@@ -35,11 +48,10 @@ export function RegistrationWizard() {
   // UX & Compliance State
   const [showPassword, setShowPassword] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [legalDocument, setLegalDocument] = useState<LegalDocumentId | null>(null);
 
   // Custom Dropdown State
-  const [isOpen, setIsOpen] = useState(false);
-  const [selectedCountry, setSelectedCountry] = useState(countryCodes[0]);
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [selectedCountry, setSelectedCountry] = useState<PhoneCountryOption>(defaultPhoneCountry);
   
   // API Lock to prevent double-submissions
   const isRequestingRef = useRef(false);
@@ -55,26 +67,15 @@ export function RegistrationWizard() {
     handleSubmit,
     trigger,
     getValues,
-    watch,
+    control,
     formState: { errors },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerFormSchema),
     mode: "onTouched",
   });
 
-  // Close dropdown when clicking outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
   // 1. SMART VALIDATION
-  const watched = watch();
+  const watched = useWatch({ control });
 
   const isStep1Valid = 
     !!(watched.full_name && watched.email && watched.mobile && watched.password) &&
@@ -93,14 +94,20 @@ export function RegistrationWizard() {
     const isStepOneValid = await trigger(["full_name", "email", "mobile", "password"]);
     if (!isStepOneValid || !termsAccepted) return;
 
+    const fullMobile = parseNationalPhoneNumber(
+      getValues("mobile").trim(),
+      selectedCountry.country,
+    );
+    if (!fullMobile) {
+      setGlobalError(`Enter a valid ${selectedCountry.name} mobile number.`);
+      return;
+    }
+
     setIsLoading(true);
     isRequestingRef.current = true;
 
     try {
-      const { email, mobile } = getValues();
-      
-      // 🚀 FIX: Properly reference the selected country code, not the entire array object
-      const fullMobile = `${selectedCountry.code}${mobile.trim()}`;
+      const { email } = getValues();
       
       const response = await authService.requestRegistrationOtps({ 
         email, 
@@ -112,7 +119,7 @@ export function RegistrationWizard() {
       });
 
       setCurrentStep(2);
-    } catch (error: any) {
+    } catch (error: unknown) {
       setGlobalError(parseApiError(error, "Failed to initiate verification. Please check your details."));
     } finally {
       setIsLoading(false);
@@ -124,16 +131,19 @@ export function RegistrationWizard() {
    * STEP 2 HANDLER: Finalizes registration
    */
   const onSubmitFinal = async (data: RegisterFormValues) => {
-    if (isRequestingRef.current) return;
+    const fullMobile = parseNationalPhoneNumber(data.mobile.trim(), selectedCountry.country);
+    if (!fullMobile) {
+      setGlobalError(`Enter a valid ${selectedCountry.name} mobile number.`);
+      return;
+    }
     setGlobalError(null);
     setIsLoading(true);
-    isRequestingRef.current = true;
 
     try {
       const payload = {
         full_name: data.full_name.trim(),
         email: data.email.trim(),
-        mobile: `${selectedCountry.code}${data.mobile.trim()}`,
+        mobile: fullMobile,
         password: data.password,
         email_otp: data.email_otp as string,
         email_verification_token: authTokens.emailToken,
@@ -141,18 +151,49 @@ export function RegistrationWizard() {
         mobile_verification_token: "", // Bypassed for Email-Only Flow
       };
 
-      const response = await authService.registerOwner(payload);
-      // const defaultLab = null;
-      // const userData = response.user;
-      // setAuth(response.access_token, defaultLab, userData);
-      
+      await authService.registerOwner(payload);
+      toast.success("Registration successful. Please sign in.");
       router.push("/login");
 
-    } catch (error: any) {
+    } catch (error: unknown) {
       setGlobalError(parseApiError(error, "Verification failed. Please ensure your OTP is correct."));
     } finally {
       setIsLoading(false);
-      toast.success("Registration Sucessfull! Please Login.");
+    }
+  };
+
+  const submitRegistrationForm = async (event: FormEvent<HTMLFormElement>) => {
+    if (isRequestingRef.current) {
+      event.preventDefault();
+      return;
+    }
+    isRequestingRef.current = true;
+    try {
+      await handleSubmit(onSubmitFinal)(event);
+    } finally {
+      isRequestingRef.current = false;
+    }
+  };
+
+  const handleGoogleCredential = async (credential: string) => {
+    if (isRequestingRef.current || !termsAccepted) return;
+    setGlobalError(null);
+    setIsLoading(true);
+    isRequestingRef.current = true;
+
+    try {
+      const response: AuthTokenResponse = await authService.googleSignIn(credential);
+      const defaultLabId = response.user.default_lab_id || null;
+      setAuth(response.access_token, defaultLabId, response.user);
+      if (defaultLabId) {
+        router.push("/intakes");
+      } else {
+        router.push("/onboarding");
+      }
+    } catch (error: unknown) {
+      setGlobalError(parseApiError(error, "Google sign-up failed. Please try again."));
+    } finally {
+      setIsLoading(false);
       isRequestingRef.current = false;
     }
   };
@@ -178,7 +219,7 @@ export function RegistrationWizard() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit(onSubmitFinal)} className="space-y-5">
+      <form onSubmit={submitRegistrationForm} className="space-y-5">
         
         {/* ================= STEP 1 FIELDS ================= */}
         <div className={currentStep === 1 ? "block space-y-5" : "hidden"}>
@@ -215,65 +256,19 @@ export function RegistrationWizard() {
             <div className={`flex relative rounded-xl border ${errors.mobile ? 'border-red-300 focus-within:border-red-500 focus-within:ring-red-500/20' : 'border-slate-200 focus-within:border-teal-500 focus-within:ring-teal-500/20'} bg-white shadow-sm transition-all focus-within:ring-2 hover:border-slate-300`}>
               
               {/* Custom Dropdown Container */}
-              <div ref={dropdownRef} className="relative flex">
-                <button
-                  type="button"
-                  aria-haspopup="listbox"
-                  aria-expanded={isOpen}
-                  onClick={() => setIsOpen(!isOpen)}
-                  className="flex items-center gap-2 h-full py-3 pl-3 pr-2 bg-slate-50/50 rounded-l-xl border-r border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-100 transition-colors focus:outline-none"
-                >
-                  <span aria-hidden="true">{selectedCountry.flag}</span>
-                  <span className="text-slate-600">({selectedCountry.code})</span>
-                  
-                  <svg
-                    className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                  </svg>
-                </button>
-
-                {/* Dropdown Menu */}
-                {isOpen && (
-                  <div className="absolute top-full left-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-xl z-50 overflow-hidden py-1.5 animate-in fade-in zoom-in-95 duration-100">
-                    <ul role="listbox" className="max-h-60 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-200">
-                      {countryCodes.map((country, index) => (
-                        <li key={index} role="option" aria-selected={selectedCountry.code === country.code}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedCountry(country);
-                              setIsOpen(false);
-                            }}
-                            className={`w-full flex items-center justify-between px-3.5 py-2.5 text-sm transition-colors ${
-                              selectedCountry.code === country.code
-                                ? "bg-teal-50 text-teal-700 font-semibold border-l-2 border-teal-500" 
-                                : "text-slate-600 hover:bg-teal-50 hover:text-teal-700 border-l-2 border-transparent"
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5">
-                              <span className="text-base" aria-hidden="true">{country.flag}</span>
-                              <span>{country.name}</span>
-                            </div>
-                            <span className="text-slate-400 font-mono text-xs">
-                              {country.code}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
+              <PhoneCountrySelector
+                value={selectedCountry}
+                onChange={setSelectedCountry}
+                disabled={isLoading}
+              />
 
               {/* Number Input */}
               <input
                 id="mobile"
                 {...register("mobile")}
                 type="tel"
+                inputMode="tel"
+                autoComplete="tel-national"
                 className="w-full px-4 py-3 bg-transparent rounded-r-xl text-sm text-slate-900 placeholder:text-slate-400 outline-none"
                 placeholder="9876543210"
               />
@@ -308,17 +303,23 @@ export function RegistrationWizard() {
             {errors.password && <p className="text-red-500 text-xs mt-1.5 font-medium">{errors.password.message}</p>}
           </div>
 
-          <div className="flex items-start gap-3 mt-4">
+          <div className="mt-4 flex items-start gap-3">
             <input
               type="checkbox"
               id="terms"
+              aria-describedby="legal-document-links"
               checked={termsAccepted}
               onChange={(e) => setTermsAccepted(e.target.checked)}
               className="mt-1 w-4 h-4 rounded border-slate-300 text-teal-600 accent-teal-600 focus:ring-teal-500 cursor-pointer shrink-0 transition-all"
             />
-            <label htmlFor="terms" className="text-xs font-medium text-slate-500 leading-relaxed cursor-pointer select-none">
-              I agree to the <span className="text-teal-600 hover:underline font-bold">Terms of Service</span>, <span className="text-teal-600 hover:underline font-bold">Privacy Policy</span>, and BAA (HIPAA) data processing agreements.
+            <label htmlFor="terms" className="cursor-pointer select-none text-xs font-medium leading-relaxed text-slate-600">
+              I agree to the Terms of Service and acknowledge the Privacy Notice and Health Data summary. A BAA or data-processing agreement must be signed separately where applicable.
             </label>
+          </div>
+          <div id="legal-document-links" className="ml-7 flex flex-wrap gap-x-3 gap-y-1 text-xs font-bold">
+            <button type="button" onClick={() => setLegalDocument("terms")} className="text-teal-700 hover:underline">Terms of Service</button>
+            <button type="button" onClick={() => setLegalDocument("privacy")} className="text-teal-700 hover:underline">Privacy Notice</button>
+            <button type="button" onClick={() => setLegalDocument("health-data")} className="text-teal-700 hover:underline">Health Data / BAA</button>
           </div>
 
           <button
@@ -336,6 +337,20 @@ export function RegistrationWizard() {
               <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />
             )}
           </button>
+          <div className="flex items-center gap-3 py-1" aria-hidden="true">
+            <div className="h-px flex-1 bg-slate-200" />
+            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">or</span>
+            <div className="h-px flex-1 bg-slate-200" />
+          </div>
+          {!termsAccepted && (
+            <p className="text-center text-xs text-slate-500">
+              Accept the terms above to continue with Google.
+            </p>
+          )}
+          <GoogleSignInButton
+            disabled={isLoading || !termsAccepted}
+            onCredential={handleGoogleCredential}
+          />
         </div>
 
         {/* ================= STEP 2 FIELDS ================= */}
@@ -344,7 +359,7 @@ export function RegistrationWizard() {
           <div className="p-4 bg-teal-50 border border-teal-100 rounded-xl flex items-start gap-3 mb-6">
             <ShieldCheck className="text-teal-600 shrink-0 mt-0.5" size={18} />
             <p className="text-xs font-bold text-teal-800 leading-relaxed">
-              We've sent a verification code to <br/>
+              We&apos;ve sent a verification code to <br/>
               <span className="text-teal-600">{watched.email}</span>.
             </p>
           </div>
@@ -382,6 +397,14 @@ export function RegistrationWizard() {
           </div>
         </div>
       </form>
+      {legalDocument && (
+        <LegalPoliciesModal
+          key={legalDocument}
+          open
+          initialDocument={legalDocument}
+          onClose={() => setLegalDocument(null)}
+        />
+      )}
     </div>
   );
 }

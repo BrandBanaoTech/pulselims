@@ -116,12 +116,14 @@ async def send_registration_otp(target_email: EmailStr, otp_code: str):
         logger.error("HTTP API Failure during OTP dispatch for %s", masked, exc_info=True)
 
 
-async def send_admin_password_reset_otp(
+async def _send_password_reset_otp(
     target_email: EmailStr,
     otp_code: str,
     expires_in_minutes: int,
+    account_type: str,
+    subject: str,
 ):
-    """Send an OTP used only to reset a platform administrator's password."""
+    """Send a password reset OTP without including account details in the email."""
     html_content = f"""
     <!DOCTYPE html>
     <html>
@@ -129,7 +131,7 @@ async def send_admin_password_reset_otp(
         <div style="background:#fff;max-width:500px;margin:0 auto;padding:32px;border:1px solid #e2e8f0;border-radius:12px;">
             <h1 style="color:#0f766e;">PulseLIMS</h1>
             <h2>Password reset request</h2>
-            <p>Use this one-time code to reset your platform administrator password:</p>
+            <p>Use this one-time code to reset your PulseLIMS {account_type} password:</p>
             <p style="font-family:monospace;font-size:36px;font-weight:bold;letter-spacing:8px;color:#0f766e;">{otp_code}</p>
             <p>This code expires in {expires_in_minutes} minutes. Do not share it with anyone.</p>
             <p>If you did not request a password reset, you can ignore this email.</p>
@@ -140,7 +142,7 @@ async def send_admin_password_reset_otp(
     payload = {
         "api_token": settings.GOOGLE_MAIL_TOKEN,
         "to": target_email,
-        "subject": "Your PulseLIMS administrator password reset code",
+        "subject": subject,
         "html_content": html_content,
     }
     masked = mask_email(target_email)
@@ -163,6 +165,34 @@ async def send_admin_password_reset_otp(
                 )
     except Exception:
         logger.error("Password reset email dispatch failed for %s", masked, exc_info=True)
+
+
+async def send_password_reset_otp(
+    target_email: EmailStr,
+    otp_code: str,
+    expires_in_minutes: int,
+):
+    await _send_password_reset_otp(
+        target_email,
+        otp_code,
+        expires_in_minutes,
+        "account",
+        "Your PulseLIMS password reset code",
+    )
+
+
+async def send_admin_password_reset_otp(
+    target_email: EmailStr,
+    otp_code: str,
+    expires_in_minutes: int,
+):
+    await _send_password_reset_otp(
+        target_email,
+        otp_code,
+        expires_in_minutes,
+        "platform administrator",
+        "Your PulseLIMS administrator password reset code",
+    )
 
 
 # ==========================================

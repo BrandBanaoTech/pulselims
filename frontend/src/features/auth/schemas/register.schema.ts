@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // 1. Regex Matchers mirroring Pydantic parameters exactly
-const phoneRegex =/^\d{7,15}$/; // International E.164 structure
+const phoneRegex = /^\d{4,15}$/; // National number, with country code selected separately
 const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).+$/;
 
 // 2. Base Client-Side Input Schemas
@@ -19,7 +19,7 @@ export const stepOneSchema = z.object({
   
   mobile: z
     .string()
-    .regex(phoneRegex, "Please enter valid Phone number.")
+    .regex(phoneRegex, "Enter the national number without the country code.")
     .min(7, "Mobile input too short.")
     .max(15, "Mobile input too long."),
   

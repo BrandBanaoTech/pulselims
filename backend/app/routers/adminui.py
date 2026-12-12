@@ -12,7 +12,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from sqlalchemy import select, func
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 # Database & Models
 from ..core.database import get_db
@@ -20,7 +20,13 @@ from ..core.config import settings
 from ..core.rate_limit import limiter
 from ..models.user import User
 from ..models.lab import Lab
-from ..models.testdictionary import MasterCatalogTest, DepartmentEnum, SampleTypeEnum
+from ..models.testdictionary import (
+    MasterCatalogParameter,
+    MasterCatalogTest,
+    DepartmentEnum,
+    SampleTypeEnum,
+)
+from ..schemas.testdictionary import MasterCatalogParameterInput
 
 # Security
 from ..api.deps import require_admin_cookie
@@ -79,6 +85,7 @@ class AdminTestCreate(BaseModel):
     default_tat: str
     default_price: Decimal
     pdf_result_fields: List[str] = Field(default_factory=list)
+    parameters: Optional[List[MasterCatalogParameterInput]] = None
     clinical_guidelines: Optional[str] = None
 
 class AdminTestUpdate(BaseModel):
@@ -88,11 +95,35 @@ class AdminTestUpdate(BaseModel):
     sample_type: SampleTypeEnum
     default_tat: str
     default_price: Decimal
-    pdf_result_fields: List[str] = Field(default_factory=list)
+    pdf_result_fields: Optional[List[str]] = None
+    parameters: Optional[List[MasterCatalogParameterInput]] = None
     clinical_guidelines: Optional[str] = None
 
 class BulkDeleteRequest(BaseModel):
     test_ids: List[uuid.UUID]
+
+
+def _set_master_test_parameters(
+    master_test: MasterCatalogTest,
+    parameters: Optional[List[MasterCatalogParameterInput]],
+    legacy_fields: Optional[List[str]],
+) -> None:
+    if parameters is None:
+        parameters = [
+            MasterCatalogParameterInput(
+                name=name.strip(),
+                value_type="text",
+                display_order=index,
+            )
+            for index, name in enumerate(legacy_fields or [])
+            if name.strip()
+        ]
+
+    master_test.parameters = [
+        MasterCatalogParameter(**parameter.model_dump())
+        for parameter in parameters
+    ]
+    master_test.pdf_result_fields = [parameter.name for parameter in parameters]
 
 
 # ==========================================
@@ -128,19 +159,19 @@ def process_login(
         user.hashed_password if user else settings.DUMMY_HASH,
     )
 
-    # if not user or not password_valid or not user.is_platform_admin or not user.is_active:
-    #     return templates.TemplateResponse(
-    #         request=request,
-    #         name="admin_login.html",
-    #         context={"error": "Invalid email or password.", "email": clean_email},
-    #         status_code=status.HTTP_401_UNAUTHORIZED,
-    #         headers={"Cache-Control": "no-store"},
-    #     )
+    if not user or not password_valid or not user.is_platform_admin or not user.is_active:
+        return templates.TemplateResponse(
+            request=request,
+            name="admin_login.html",
+            context={"error": "Invalid email or password.", "email": clean_email},
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            headers={"Cache-Control": "no-store"},
+        )
 
     token = create_access_token(
         subject=str(user.id), 
         email=user.email, 
-        mobile=str(user.mobile),
+        mobile=user.mobile or "",
         is_superadmin=True,
     )
     
@@ -332,7 +363,31 @@ def admin_dashboard(
     elif tab == "labs":
         context["labs"] = db.execute(select(Lab).order_by(Lab.created_at.desc()).limit(100)).scalars().all()
     elif tab == "tests":
-        context["tests"] = db.execute(select(MasterCatalogTest).order_by(MasterCatalogTest.official_name).limit(200)).scalars().all()
+        tests = db.execute(
+            select(MasterCatalogTest)
+            .options(selectinload(MasterCatalogTest.parameters))
+            .order_by(MasterCatalogTest.official_name)
+            .limit(200)
+        ).scalars().all()
+        context["tests"] = tests
+        context["test_parameter_json"] = {
+            str(test.id): json.dumps(
+                [
+                    {
+                        "name": parameter.name,
+                        "unit": parameter.unit,
+                        "reference_value": parameter.reference_value,
+                        "reference_low": str(parameter.reference_low) if parameter.reference_low is not None else None,
+                        "reference_high": str(parameter.reference_high) if parameter.reference_high is not None else None,
+                        "value_type": parameter.value_type,
+                        "is_required": parameter.is_required,
+                        "display_order": parameter.display_order,
+                    }
+                    for parameter in test.parameters
+                ]
+            )
+            for test in tests
+        }
 
     return templates.TemplateResponse(request=request, name="admin_dashboard.html", context=context)
 
@@ -388,7 +443,14 @@ def create_master_test_ui(
         if existing:
             return JSONResponse(status_code=400, content={"error": f"LOINC Code '{payload.loinc_code}' is already in use."})
             
-    new_test = MasterCatalogTest(**payload.model_dump())
+    new_test = MasterCatalogTest(
+        **payload.model_dump(exclude={"parameters"})
+    )
+    _set_master_test_parameters(
+        new_test,
+        payload.parameters,
+        payload.pdf_result_fields,
+    )
     db.add(new_test)
     
     try:
@@ -444,14 +506,32 @@ async def upload_master_tests_json(
                 
                 if existing:
                     # 🚀 FIX 3: True UPSERT Logic (Updates existing tests instead of skipping)
-                    update_dict = test_data.model_dump()
+                    update_dict = test_data.model_dump(
+                        exclude={"parameters", "pdf_result_fields"}
+                    )
                     for key, value in update_dict.items():
                         setattr(existing, key, value)
+                    if (
+                        "parameters" in test_data.model_fields_set
+                        or "pdf_result_fields" in test_data.model_fields_set
+                    ):
+                        _set_master_test_parameters(
+                            existing,
+                            test_data.parameters,
+                            test_data.pdf_result_fields,
+                        )
                     updated_count += 1
                     continue
 
             # Insert as a brand new test
-            new_test = MasterCatalogTest(**test_data.model_dump())
+            new_test = MasterCatalogTest(
+                **test_data.model_dump(exclude={"parameters"})
+            )
+            _set_master_test_parameters(
+                new_test,
+                test_data.parameters,
+                test_data.pdf_result_fields,
+            )
             db.add(new_test)
             added_count += 1
 
@@ -483,8 +563,22 @@ def update_master_test_ui(
         if existing:
             return JSONResponse(status_code=400, content={"error": f"LOINC Code '{payload.loinc_code}' is already assigned to another test."})
 
-    for key, value in payload.model_dump().items():
+    update_data = payload.model_dump(
+        exclude_unset=True,
+        exclude={"parameters", "pdf_result_fields"},
+    )
+    for key, value in update_data.items():
         setattr(test, key, value)
+
+    if (
+        "parameters" in payload.model_fields_set
+        or "pdf_result_fields" in payload.model_fields_set
+    ):
+        _set_master_test_parameters(
+            test,
+            payload.parameters,
+            payload.pdf_result_fields,
+        )
 
     try:
         db.commit()

@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, JSON
+from sqlalchemy import Column, ForeignKey, Integer, String, JSON
 from ..core.database import Base
 
 class LabReportTemplate(Base):
@@ -32,7 +32,11 @@ class ReportParameter(Base):
     __tablename__ = "report_parameters"
 
     id = Column(Integer, primary_key=True, index=True)
-    report_group = ForeignKey("report_groups.id", ondelete="CASCADE"), nullable=False
+    report_group = Column(
+        Integer,
+        ForeignKey("report_groups.id", ondelete="CASCADE"),
+        nullable=False,
+    )
     name = Column(String, nullable=False)
     unit = Column(String, nullable=True)
     reference_value = Column(String, nullable=True)

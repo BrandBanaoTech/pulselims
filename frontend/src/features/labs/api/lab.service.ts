@@ -1,9 +1,8 @@
 import { api } from "@/lib/axios"; // Your central authenticated Axios instance
 import { CreateLabFormValues, LabUpdateValues, LabDeletionChallengeValues } from "../schemas/lab.schema";
+import type { ReportTemplateSettings } from "@/features/templates/reportTemplates";
 
 export interface LabResponse {
-  accreditation: string;
-  template: { primary_color: string; secondary_color: string; accent_color: string; header_layout: "split"; font_family: string; };
   id: string;
   owner_id: string;
   name: string;
@@ -15,6 +14,7 @@ export interface LabResponse {
   website?: string;
   report_header_text?: string;
   report_footer_text?: string;
+  report_template_settings?: ReportTemplateSettings | null;
   director_name?: string;
   director_signature_url?: string;
   address: {

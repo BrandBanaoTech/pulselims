@@ -38,13 +38,13 @@
 
 import { z } from "zod";
 
-const phoneRegex = /^\+?[1-9]\d{1,14}$/;
+const phoneRegex = /^\d{4,15}$/;
 
 export const loginMobileSchema = z.object({
   mobile: z
     .string()
     .trim()
-    .regex(phoneRegex, "Must be a valid mobile number (e.g., +919876543210)"),
+    .regex(phoneRegex, "Enter the national number without the country code."),
   password: z.string().min(1, "Password is required"),
 });
 

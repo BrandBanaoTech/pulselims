@@ -3,7 +3,7 @@ import { z } from "zod";
 // ==========================================
 // SHARED UTILITIES & PATTERNS
 // ==========================================
-const phoneRegex = /^\+?[1-9]\d{1,14}$/; // Strict E.164 Format
+const phoneRegex = /^\d{4,15}$/; // National number, with calling code selected separately
 
 // Shared URL validator that gracefully accepts empty strings from React Hook Form
 const optionalUrlSchema = z
@@ -12,6 +12,26 @@ const optionalUrlSchema = z
   .or(z.literal(""))
   .nullable()
   .optional();
+
+const customReportTemplateSchema = z.object({
+  id: z.string().regex(/^custom-[a-zA-Z0-9-]+$/).max(80),
+  name: z.string().trim().min(1).max(80),
+  base_template_id: z.enum([
+    "classic-clinical",
+    "modern-diagnostic",
+    "compact-results",
+    "preprinted-stationery",
+  ]),
+  primary_color: z.string().regex(/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/),
+  accent_color: z.string().regex(/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/),
+});
+
+export const reportTemplateSettingsSchema = z.object({
+  selected_template_id: z.string().min(1).max(80),
+  print_header: z.boolean(),
+  print_footer: z.boolean(),
+  custom_templates: z.array(customReportTemplateSchema).max(25),
+});
 
 // ==========================================
 // 1. NESTED ADDRESS SCHEMA
@@ -33,7 +53,7 @@ export const createLabSchema = z.object({
   license_number: z.string().trim().max(100).nullable().optional(),
   
   support_email: z.email("Must be a valid email address.").trim().toLowerCase(),
-  contact_phone: z.string().trim().regex(phoneRegex, "Must be a valid phone number."),
+  contact_phone: z.string().trim().regex(phoneRegex, "Enter the national number without the country code."),
   timezone: z.string().trim(),
   
   // URLs use the shared safe parser
@@ -57,7 +77,7 @@ export const labUpdateSchema = z.object({
   license_number: z.string().trim().max(100).nullable().optional(),
   
   support_email: z.email("Invalid email format").trim().toLowerCase().optional(),
-  contact_phone: z.string().trim().regex(phoneRegex, "Must match E.164 format (e.g., +919876543210)").optional(),
+  contact_phone: z.string().trim().regex(phoneRegex, "Enter the national number without the country code.").optional(),
   timezone: z.string().trim().optional(),
   
   logo_url: optionalUrlSchema,
@@ -65,6 +85,7 @@ export const labUpdateSchema = z.object({
   
   report_header_text: z.string().trim().max(500).nullable().optional(),
   report_footer_text: z.string().trim().max(1000).nullable().optional(),
+  report_template_settings: reportTemplateSettingsSchema.optional(),
   
   director_name: z.string().trim().max(150).nullable().optional(),
   director_signature_url: optionalUrlSchema,

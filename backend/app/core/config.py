@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     MAIL_SERVER: str =config.get('MAIL_SERVER')
     GOOGLE_MAIL_WEBHOOK: str = config.get('GOOGLE_MAIL_WEBHOOK')
     GOOGLE_MAIL_TOKEN: str = config.get('GOOGLE_MAIL_TOKEN')
+    GOOGLE_CLIENT_ID: str | None = config.get('GOOGLE_CLIENT_ID')
 
     model_config = SettingsConfigDict(env_file=".env", case_sensitive = True, extra="ignore")
 

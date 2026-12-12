@@ -119,6 +119,7 @@ class OwnerRegisterRequest(UserBase):
 # SECURE USER OUTPUT FILTER
 # ==========================================
 class UserResponse(UserBase):
+    mobile: Optional[str] = None
     id: UUID4 = Field(description="Immutable, cryptographically safe unique identifier.")
     is_active: bool = Field(default=False)
     is_verified: bool = Field(default=False)
@@ -139,17 +140,48 @@ class LoginWithOTPRequest(BaseModel):
     mobile: SanitizedMobile
     mobile_otp: str = Field(..., min_length=6, max_length=6, description="6-digit mobile OTP")
     mobile_verification_token: str = Field(..., description="The JWT state token returned in Step 1")
+
+
+class GoogleSignInRequest(BaseModel):
+    credential: str = Field(..., min_length=1, max_length=8192)
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetRequestResponse(BaseModel):
+    message: str
+    verification_token: str
+    expires_in_minutes: int
+
+
+class PasswordResetConfirm(BaseModel):
+    email: EmailStr
+    otp: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
+    verification_token: str = Field(..., min_length=1, max_length=8192)
+    new_password: StrongPassword
+
+
+class PasswordResetConfirmResponse(BaseModel):
+    message: str
     
 
 class UserLoginData(BaseModel):
-    email: str = Field(default=False)
-    full_name: str = Field(default=False)
-    mobile: str = Field(default=False)
-    default_lab: str | None = Field(default=False)
-    role: str = Field(default=False)
-    # permissions: str = Field(default=False)
-    theme_preference: str = Field(default=False)
-    logo_url: str | None = Field(default=False)
+    id: UUID4
+    email: EmailStr
+    full_name: str
+    mobile: Optional[str] = None
+    default_lab: Optional[str] = None
+    default_lab_id: Optional[UUID4] = None
+    role: str = "User"
+    permissions: list[str] = Field(default_factory=list)
+    is_active: bool
+    is_verified: bool
+    is_platform_admin: bool
+    created_at: datetime
+    theme_preference: str = "light"
+    logo_url: Optional[str] = None
 
 
 # ==========================================

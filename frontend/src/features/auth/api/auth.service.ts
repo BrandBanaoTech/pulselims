@@ -31,13 +31,14 @@ export interface AuthUser {
   id: string;
   email: string;
   full_name: string;
-  mobile: string;
+  mobile: string | null;
   role: string;
   permissions: string[];
   is_active: boolean;
   is_verified: boolean;
   is_platform_admin: boolean;
   default_lab?: string | null;
+  default_lab_id?: string | null;
   labs?: Array<{ id: string; name: string }>; // Array of workspaces user has access to
   created_at: string;
 }
@@ -57,6 +58,19 @@ export interface LoginOtpVerifyPayload {
   mobile: string;
   mobile_otp: string;
   mobile_verification_token: string;
+}
+
+export interface PasswordResetRequestResponse {
+  message: string;
+  verification_token: string;
+  expires_in_minutes: number;
+}
+
+export interface PasswordResetConfirmPayload {
+  email: string;
+  otp: string;
+  verification_token: string;
+  new_password: string;
 }
 
 // ==========================================
@@ -79,6 +93,27 @@ export const authService = {
    */
   verifyLoginOtp: async (data: LoginOtpVerifyPayload): Promise<AuthTokenResponse> => {
     const response = await api.post<AuthTokenResponse>("/auth/login", data);
+    return response.data;
+  },
+
+  googleSignIn: async (credential: string): Promise<AuthTokenResponse> => {
+    const response = await api.post<AuthTokenResponse>("/auth/google", { credential });
+    return response.data;
+  },
+
+  requestPasswordReset: async (email: string): Promise<PasswordResetRequestResponse> => {
+    const response = await api.post<PasswordResetRequestResponse>(
+      "/auth/password-reset/request",
+      { email },
+    );
+    return response.data;
+  },
+
+  confirmPasswordReset: async (payload: PasswordResetConfirmPayload): Promise<{ message: string }> => {
+    const response = await api.post<{ message: string }>(
+      "/auth/password-reset/confirm",
+      payload,
+    );
     return response.data;
   },
   
