@@ -415,6 +415,20 @@ export default function PlatformMasterCatalog({
     }
   }
 
+  function resetImport() {
+    setImportRows(null);
+    setImportPreview(null);
+    setImportSummary(null);
+    setImportError("");
+    if (fileInput.current) fileInput.current.value = "";
+  }
+
+  function closeImport() {
+    if (importBusy) return;
+    resetImport();
+    setShowImport(false);
+  }
+
   async function commitImport() {
     if (!importRows || !importSummary || importSummary.invalid > 0) return;
     setImportBusy(true);
@@ -427,11 +441,8 @@ export default function PlatformMasterCatalog({
         { tests: importRows },
       );
       onNotice(`Catalog import complete: ${result.added} added, ${result.updated} updated.`);
-      setImportRows(null);
-      setImportPreview(null);
-      setImportSummary(null);
+      resetImport();
       setShowImport(false);
-      if (fileInput.current) fileInput.current.value = "";
       await loadCatalog();
     } catch (reason) {
       setImportError(errorMessage(reason, "Import failed. No catalog rows were changed."));
@@ -455,7 +466,7 @@ export default function PlatformMasterCatalog({
           <button type="button" onClick={() => void exportCatalog()} disabled={importBusy} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
             <Download size={15} aria-hidden="true" /> Export JSON
           </button>
-          <button type="button" onClick={() => { setShowImport(true); setImportError(""); }} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-bold text-slate-700 hover:bg-slate-50">
+          <button type="button" onClick={() => { resetImport(); setShowImport(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-bold text-slate-700 hover:bg-slate-50">
             <FileUp size={15} aria-hidden="true" /> Import with preview
           </button>
           <button type="button" onClick={openCreateForm} className={primaryButtonClass}>
@@ -669,7 +680,7 @@ export default function PlatformMasterCatalog({
                 <h2 id="catalog-import-title" className="text-xl font-black text-slate-950">Import catalog JSON</h2>
                 <p className="mt-1 text-sm text-slate-600">Review every row before applying changes. Matching LOINC codes update existing tests; rows without a match are added.</p>
               </div>
-              <button type="button" aria-label="Close import dialog" onClick={() => setShowImport(false)} disabled={importBusy} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} aria-hidden="true" /></button>
+              <button type="button" aria-label="Close import dialog" onClick={closeImport} disabled={importBusy} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} aria-hidden="true" /></button>
             </div>
             <div className="mt-5">
               <input
@@ -677,6 +688,7 @@ export default function PlatformMasterCatalog({
                 type="file"
                 accept=".json,application/json"
                 aria-label="Choose catalog JSON file"
+                disabled={importBusy}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   if (file) void previewImport(file);
@@ -696,13 +708,14 @@ export default function PlatformMasterCatalog({
                 <div className="mt-4 max-h-72 overflow-auto rounded-xl border border-slate-200">
                   <table className="w-full text-left text-xs">
                     <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase text-slate-500">
-                      <tr><th className="px-3 py-2">Row</th><th className="px-3 py-2">Test</th><th className="px-3 py-2">Action</th><th className="px-3 py-2">Validation</th></tr>
+                      <tr><th className="px-3 py-2">Row</th><th className="px-3 py-2">Test</th><th className="px-3 py-2">LOINC</th><th className="px-3 py-2">Action</th><th className="px-3 py-2">Validation</th></tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {importPreview.map((item) => (
                         <tr key={`${item.row}-${item.name}`}>
                           <td className="px-3 py-2">{item.row}</td>
                           <td className="px-3 py-2 font-semibold">{item.name}</td>
+                          <td className="px-3 py-2 font-mono text-slate-600">{item.loinc_code || "None"}</td>
                           <td className={`px-3 py-2 font-bold capitalize ${item.action === "invalid" ? "text-rose-700" : item.action === "update" ? "text-blue-700" : "text-emerald-700"}`}>{item.action}</td>
                           <td className="px-3 py-2 text-slate-600">{item.errors.join("; ") || "Valid"}</td>
                         </tr>
@@ -713,7 +726,7 @@ export default function PlatformMasterCatalog({
               )}
             </div>
             <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
-              <button type="button" onClick={() => setShowImport(false)} disabled={importBusy} className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700">Cancel</button>
+              <button type="button" onClick={closeImport} disabled={importBusy} className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700">Cancel</button>
               <button type="button" onClick={() => void commitImport()} disabled={importBusy || !importRows || !importSummary || importSummary.invalid > 0} className={primaryButtonClass}>
                 {importBusy ? "Working…" : "Apply import"}
               </button>
