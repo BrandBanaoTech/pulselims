@@ -2,32 +2,34 @@
 
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, ListPlus, SearchX, Loader2 } from "lucide-react";
+import dynamic from "next/dynamic";
+import { AlertTriangle, Clock3, HeartPulse, Plus, SearchX } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { toast } from "@/lib/toast";
 
 // Core UI Components
-import { SectionHeader } from "@/components/ui/SectionHeader";
 import { CommandBar, type FilterOption } from "@/components/ui/CommandBar";
 import { Button } from "@/components/ui/Button";
 
 // Feature Imports
 import { IntakeRow, type IntakeActions } from "@/features/intake/componenets/IntakeRow";
-import { intakeApi } from "@/features/intake/api/intake.api";
-import type { IntakeRecord } from "@/features/intake/schemas/intake.schema";
-import { NewIntakeDrawer } from "@/features/intake/componenets/NewIntakeDrawer";
-import { api } from "@/lib/axios";
-import { CollectBalanceModal } from "@/features/intake/componenets/CollectBalanceModal";
-
-
-interface LabTest {
-  id: string;
-  code: string;
-  name: string;
-  department: string;
-  price: number;
-  tat: string;
-}
+import { intakeApi, type SpecimenEvent } from "@/features/intake/api/intake.api";
+import { IntakeRecordSchema, type IntakeRecord } from "@/features/intake/schemas/intake.schema";
+const NewIntakeDrawer = dynamic(() =>
+  import("@/features/intake/componenets/NewIntakeDrawer").then((module) => module.NewIntakeDrawer),
+);
+const CollectBalanceModal = dynamic(() =>
+  import("@/features/intake/componenets/CollectBalanceModal").then((module) => module.CollectBalanceModal),
+);
+const RejectSpecimenDialog = dynamic(() =>
+  import("@/features/intake/componenets/RejectSpecimenDialog").then((module) => module.RejectSpecimenDialog),
+);
+const SampleLabelDialog = dynamic(() =>
+  import("@/features/intake/componenets/SampleLabelDialog").then((module) => module.SampleLabelDialog),
+);
+const SpecimenHistoryDialog = dynamic(() =>
+  import("@/features/intake/componenets/SpecimenHistoryDialog").then((module) => module.SpecimenHistoryDialog),
+);
 
 export default function IntakesPage() {
   const router = useRouter();
@@ -40,22 +42,22 @@ export default function IntakesPage() {
   const [isLoadingQueue, setIsLoadingQueue] = useState(true);
   
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState("all");
 
   
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [editingIntake, setEditingIntake] = useState<IntakeRecord | null>(null);
   const [collectBalanceRecord, setCollectBalanceRecord] = useState<IntakeRecord | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-
-  const [availableTests, setAvailableTests] = useState<LabTest[]>([]);
-  const [selectedTests, setSelectedTests] = useState<LabTest[]>([]);
-  const [isFetchingTests, setIsFetchingTests] = useState(false);
-  const [testSearchQuery, setTestSearchQuery] = useState("");
-  const [isTestDropdownOpen, setIsTestDropdownOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
-  const [error, setError] = useState("");
+  const [rejectingRecord, setRejectingRecord] = useState<IntakeRecord | null>(null);
+  const [isRejecting, setIsRejecting] = useState(false);
+  const [sampleLabelRecord, setSampleLabelRecord] = useState<IntakeRecord | null>(null);
+  const [workflowRecord, setWorkflowRecord] = useState<IntakeRecord | null>(null);
+  const [workflowEvents, setWorkflowEvents] = useState<SpecimenEvent[]>([]);
+  const [isWorkflowLoading, setIsWorkflowLoading] = useState(false);
+  const [workflowError, setWorkflowError] = useState("");
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
+  const wasQueueHidden = useRef(false);
 
   // ==========================================
   // 2. API & DATA FETCHING
@@ -65,36 +67,56 @@ export default function IntakesPage() {
       setIsLoadingQueue(true);
       const data = await intakeApi.getAll();
       setIntakes(data);
-    } catch (error: any) {
-      toast.error("Failed to load operations queue.");
+    } catch (error: unknown) {
+      toast.error(
+        "Failed to load operations queue.",
+        error instanceof Error ? error.message : "Please try again.",
+      );
     } finally {
       setIsLoadingQueue(false);
     }
   }, []);
 
-  const fetchActiveTests = useCallback(async () => {
-      try {
-        setIsFetchingTests(true);
-        const res = await api.get('/tests?is_active=true');
-        setAvailableTests(res.data);
-      } catch (error) {
-        toast.error("Dictionary Error", formatApiError(error));
-      } finally {
-        setIsFetchingTests(false);
-      }
-  }, []);
-
-  const filteredComboboxTests = useMemo(() => {
-    const query = testSearchQuery.toLowerCase().trim();
-    return availableTests.filter(test => 
-      !selectedTests.find(t => t.id === test.id) &&
-      ((test.name || "").toLowerCase().includes(query) || (test.code || "").toLowerCase().includes(query))
-    );
-  }, [availableTests, selectedTests, testSearchQuery]);
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    intakeApi.getAll()
+      .then((data) => {
+        if (active) setIntakes(data);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          toast.error(
+            "Failed to load operations queue.",
+            error instanceof Error ? error.message : "Please try again.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingQueue(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token]);
 
   useEffect(() => {
-    if (token) fetchIntakesQueue();
+    const refreshAfterTabReturn = () => {
+      if (document.visibilityState === "hidden") {
+        wasQueueHidden.current = true;
+      } else if (wasQueueHidden.current && token) {
+        wasQueueHidden.current = false;
+        void fetchIntakesQueue();
+      }
+    };
+    document.addEventListener("visibilitychange", refreshAfterTabReturn);
+    return () => document.removeEventListener("visibilitychange", refreshAfterTabReturn);
   }, [token, fetchIntakesQueue]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Global click-outside listener to close action menus
   useEffect(() => {
@@ -110,33 +132,39 @@ export default function IntakesPage() {
     isMenuOpen: (id) => openMenuId === id,
     toggleMenu: (id) => setOpenMenuId(prev => prev === id ? null : id),
     view: (id) => router.push(`/reports/${id}`),
-
     edit: (record) => {
       setEditingIntake(record); // Pre-fills drawer with this intake's data
       setIsDrawerOpen(true);
     },
     
-    updateStatus: async (id, current) => {
-      const next = current === "processing" ? "completed" : current === "completed" ? "registered" : "processing";
+    updateStatus: async (id, next) => {
       try {
-        if (current == "completed"){
-          toast.error("Process Already Completed.")
-        }
-        else {
-        const response =  await intakeApi.updateStatus(id, {status: next});
-        toast.success("Status Updated to " + `${response.status}`);
-        fetchIntakesQueue(); 
-        }
-      } catch (error: unknown){ 
-        if (error instanceof Error) {
-          toast.error("Error");
-        } else {
-          toast.error("Error");
-        } 
+        const response = await intakeApi.updateStatus(id, { status: next });
+        toast.success("Specimen status updated", response.status.replaceAll("_", " "));
+        await fetchIntakesQueue();
+      } catch (error: unknown) {
+        toast.error(
+          "LabFlow update failed",
+          error instanceof Error ? error.message : "Please try again.",
+        );
       }
     },
     
     collectBalance: (data) => setCollectBalanceRecord(data),
+    rejectSample: (data) => setRejectingRecord(data),
+    printLabel: (data) => setSampleLabelRecord(data),
+    showWorkflowHistory: (data) => {
+      setWorkflowRecord(data);
+      setWorkflowEvents([]);
+      setWorkflowError("");
+      setIsWorkflowLoading(true);
+      intakeApi.getSpecimenEvents(data.id)
+        .then(setWorkflowEvents)
+        .catch((error: unknown) => {
+          setWorkflowError(error instanceof Error ? error.message : "Specimen history could not be loaded.");
+        })
+        .finally(() => setIsWorkflowLoading(false));
+    },
     
     delete: async (id, name) => {
       setOpenMenuId(null);
@@ -145,7 +173,12 @@ export default function IntakesPage() {
         await intakeApi.delete(id);
         toast.success("Order Cancelled");
         fetchIntakesQueue(); 
-      } catch { toast.error("Deletion failed."); }
+      } catch (error: unknown) {
+        toast.error(
+          "Cancellation failed",
+          error instanceof Error ? error.message : "Please try again.",
+        );
+      }
     }
   }), [openMenuId, router, fetchIntakesQueue]);
 
@@ -155,27 +188,48 @@ export default function IntakesPage() {
   const filteredIntakes = useMemo(() => {
     const query = searchQuery.toLowerCase().trim();
     return intakes.filter(p => {
+      if (p.status === "completed" || p.status === "cancelled") return false;
       const matchSearch = (p.patient_name || "").toLowerCase().includes(query) || 
                           (p.patient_phone || "").toLowerCase().includes(query) || 
                           (p.accession_number || "").toLowerCase().includes(query);
-      const matchStatus = statusFilter === "All" ? true : p.status === statusFilter;
+      const matchStatus = statusFilter === "all"
+        ? true
+        : statusFilter === "new"
+          ? p.status === "registered"
+          : statusFilter === "ready"
+            ? p.status === "ready"
+            : ["sample_collected", "sample_received", "sample_rejected", "processing", "verification"].includes(p.status);
       return matchSearch && matchStatus;
     });
   }, [intakes, searchQuery, statusFilter]);
 
   const counts = useMemo(() => ({
-    all: intakes.length,
-    registered: intakes.filter(i => i.status === "registered").length,
-    processing: intakes.filter(i => i.status === "processing").length,
-    completed: intakes.filter(i => i.status === "completed").length,
+    all: intakes.filter(i => i.status !== "completed" && i.status !== "cancelled").length,
+    new: intakes.filter(i => i.status === "registered").length,
+    queue: intakes.filter(i => ["sample_collected", "sample_received", "sample_rejected", "processing", "verification"].includes(i.status)).length,
+    ready: intakes.filter(i => i.status === "ready").length,
   }), [intakes]);
+
+  const tatAlerts = useMemo(() => {
+    const activeStatuses = ["sample_received", "processing", "verification"];
+    return intakes.reduce(
+      (summary, intake) => {
+        if (!intake.turnaround_due_at || !activeStatuses.includes(intake.status)) return summary;
+        const remaining = new Date(intake.turnaround_due_at).getTime() - currentTime;
+        if (remaining < 0) summary.overdue += 1;
+        else if (remaining <= 2 * 60 * 60 * 1000) summary.dueSoon += 1;
+        return summary;
+      },
+      { overdue: 0, dueSoon: 0 },
+    );
+  }, [intakes, currentTime]);
 
   // 🚀 The Smart Filters mapped with Contextual Colors
   const filterOptions: FilterOption[] = [
-    { label: "All", value: "All", count: counts.all, color: "slate" },
-    { label: "New", value: "registered", count: counts.registered, color: "teal" },
-    { label: "Queue", value: "processing", count: counts.processing, color: "amber" },
-    { label: "Ready", value: "completed", count: counts.completed, color: "emerald" },
+    { label: "All", value: "all", count: counts.all, color: "slate" },
+    { label: "New", value: "new", count: counts.new, color: "teal" },
+    { label: "Queue", value: "queue", count: counts.queue, color: "amber" },
+    { label: "Ready", value: "ready", count: counts.ready, color: "emerald" },
   ];
 
   // ==========================================
@@ -194,8 +248,11 @@ export default function IntakesPage() {
       {/* 🚀 1. The Context-Aware CommandBar */}
       <CommandBar 
         searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchPlaceholder="Search Accession, Patient, Phone..."
+        onSearchChange={(value) => {
+          setSearchQuery(value);
+          if (value.trim()) setStatusFilter("all");
+        }}
+        searchPlaceholder="Search or scan accession barcode, patient, phone..."
         filters={filterOptions}
         activeFilter={statusFilter}
         onFilterChange={setStatusFilter}
@@ -210,6 +267,21 @@ export default function IntakesPage() {
         }
       />
 
+      {(tatAlerts.overdue > 0 || tatAlerts.dueSoon > 0) && (
+        <section aria-label="Turnaround alerts" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs">
+          <Clock3 size={15} className="text-amber-700" />
+          <span className="font-bold text-slate-800">Turnaround alerts</span>
+          {tatAlerts.overdue > 0 && (
+            <span className="inline-flex items-center gap-1 font-semibold text-rose-700">
+              <AlertTriangle size={13} /> {tatAlerts.overdue} overdue
+            </span>
+          )}
+          {tatAlerts.dueSoon > 0 && (
+            <span className="font-semibold text-amber-800">{tatAlerts.dueSoon} due within 2 hours</span>
+          )}
+        </section>
+      )}
+
       {/* 🚀 2. THE UNIFIED LEDGER TABLE */}
       <div role="table" aria-label="Intakes Directory" className="w-full bg-white rounded-2xl border border-slate-200/80 shadow-sm animate-in fade-in slide-in-from-bottom-4 duration-500">
         
@@ -219,7 +291,7 @@ export default function IntakesPage() {
             <div role="columnheader" className="col-span-3">Patient Details</div>
             <div role="columnheader" className="col-span-3">Diagnostics</div>
             <div role="columnheader" className="col-span-2">Billing Ledger</div>
-            <div role="columnheader" className="col-span-2">Workflow Status</div>
+            <div role="columnheader" className="col-span-2">LabFlow Status</div>
             <div role="columnheader" className="col-span-2 text-right">Actions</div>
           </div>
         </div>
@@ -229,7 +301,7 @@ export default function IntakesPage() {
           
           {isLoadingQueue ? (
             <div className="py-24 flex flex-col items-center justify-center text-slate-500 bg-white/50">
-              <Loader2 className="w-8 h-8 animate-spin text-indigo-600 mb-3" />
+              <HeartPulse className="w-8 h-8 animate-pulse text-indigo-600 mb-3" aria-hidden="true" />
               <p className="font-semibold text-sm">Loading operations queue...</p>
             </div>
           ) : filteredIntakes.length === 0 ? (
@@ -239,7 +311,7 @@ export default function IntakesPage() {
               </div>
               <h3 className="text-base font-black text-slate-900">No records found</h3>
               <button 
-                onClick={() => { setSearchQuery(""); setStatusFilter("All"); }} 
+                onClick={() => { setSearchQuery(""); setStatusFilter("all"); }}
                 className="mt-4 text-xs font-bold text-slate-600 uppercase tracking-widest hover:text-indigo-600 outline-none transition-colors"
               >
                 Clear Filters
@@ -252,6 +324,7 @@ export default function IntakesPage() {
                 key={intake.id} 
                 data={intake} 
                 actions={rowActions}
+                currentTime={currentTime}
               />
             ))
           )}
@@ -259,30 +332,35 @@ export default function IntakesPage() {
         </div>
       </div>
 
-      <NewIntakeDrawer 
-        isopen={isDrawerOpen} 
-        onClose={() => {
-          setIsDrawerOpen(false);
-          setEditingIntake(null); // Clear editing state on close
-        }} 
-        intakeToEdit={editingIntake} // 🚀 Pass the selected row object for Edit mode (or null for Create mode)
-        onSuccess={(savedRecord) => {
-          if (savedRecord) {
-            if (editingIntake) {
-              // 🔄 EDIT MODE: Replace the updated intake in local state immediately
-              setIntakes((prev) =>
-                prev.map((item) => (item.id === savedRecord.id ? savedRecord : item))
-              );
+      {isDrawerOpen && (
+        <NewIntakeDrawer
+          key={editingIntake?.id ?? "new-intake"}
+          isopen={isDrawerOpen}
+          onClose={() => {
+            setIsDrawerOpen(false);
+            setEditingIntake(null);
+          }}
+          intakeToEdit={editingIntake}
+          onSuccess={(savedRecord) => {
+            const parsedRecord = IntakeRecordSchema.safeParse(savedRecord);
+            if (parsedRecord.success) {
+              const record = parsedRecord.data;
+              if (editingIntake) {
+                // EDIT MODE: Replace the updated intake in local state immediately
+                setIntakes((prev) =>
+                  prev.map((item) => (item.id === record.id ? record : item))
+                );
+              } else {
+                // CREATE MODE: Prepend new intake to top of table immediately
+                setIntakes((prev) => [record, ...prev]);
+              }
             } else {
-              // 🚀 CREATE MODE: Prepend new intake to top of table immediately
-              setIntakes((prev) => [savedRecord, ...prev]);
+              // Refetch if the response does not match the intake record schema.
+              void fetchIntakesQueue();
             }
-          } else {
-            // Fallback refetch if response object was empty
-            fetchIntakesQueue();
-          }
-        }}
-      />
+          }}
+        />
+      )}
 
       {/* <NewIntakeDrawer 
       isopen={isDrawerOpen} 
@@ -311,14 +389,52 @@ export default function IntakesPage() {
       )} */}
       {/* <NewIntakeDrawer isOpen={isDrawerOpen} onClose={() => setIsDrawerOpen(false)} onSuccess={fetchIntakesQueue} /> */}
       {collectBalanceRecord && <CollectBalanceModal record={collectBalanceRecord} onClose={() => setCollectBalanceRecord(null)} onSuccess={fetchIntakesQueue} />}
+      {rejectingRecord && (
+        <RejectSpecimenDialog
+          record={rejectingRecord}
+          isSubmitting={isRejecting}
+          onClose={() => setRejectingRecord(null)}
+          onSubmit={async (reason) => {
+            setIsRejecting(true);
+            try {
+              await intakeApi.updateStatus(rejectingRecord.id, {
+                status: "sample_rejected",
+                rejection_reason: reason,
+              });
+              toast.success("Specimen rejected", "The reason has been recorded in specimen history.");
+              setRejectingRecord(null);
+              await fetchIntakesQueue();
+            } catch (error: unknown) {
+              toast.error(
+                "Could not reject specimen",
+                error instanceof Error ? error.message : "Please try again.",
+              );
+            } finally {
+              setIsRejecting(false);
+            }
+          }}
+        />
+      )}
+      {sampleLabelRecord && (
+        <SampleLabelDialog
+          record={sampleLabelRecord}
+          onClose={() => setSampleLabelRecord(null)}
+        />
+      )}
+      {workflowRecord && (
+        <SpecimenHistoryDialog
+          record={workflowRecord}
+          events={workflowEvents}
+          isLoading={isWorkflowLoading}
+          error={workflowError}
+          onClose={() => setWorkflowRecord(null)}
+        />
+      )}
 
     </div>
   );
 }
 
-function formatApiError(error: unknown): string | undefined {
-  throw new Error("Function not implemented.");
-}
 // "use client";
 
 // import { useState, useMemo, useEffect, useCallback } from "react";

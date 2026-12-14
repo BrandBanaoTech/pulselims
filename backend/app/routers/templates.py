@@ -115,14 +115,27 @@
 
 import uuid
 from datetime import datetime, timezone
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from ..api.deps import get_current_active_user, require_lab_permission
+from ..models.user import User
+from ..schemas.auth import TokenPayload
 from ..schemas.reportdirectory import ReportTemplateResponse
 
 router = APIRouter(prefix = "/templates")
 
 @router.get("", response_model=list[ReportTemplateResponse], status_code=status.HTTP_200_OK)
-def get_report_templates():
-    return [
+def get_report_templates(
+    current_user: User = Depends(get_current_active_user),
+    _token_payload: TokenPayload = Depends(require_lab_permission("read_lab_settings")),
+):
+    if not current_user.default_lab_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No active laboratory workspace is assigned.",
+        )
+
+    lab_id = str(current_user.default_lab_id)
+    templates = [
   {
     "id": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
     "lab_id": "b1ffdd88-8b0a-3de7-aa5c-5aa8ac279b22",
@@ -274,7 +287,8 @@ def get_report_templates():
     },
     "created_at": "2026-10-12T04:25:10.654321Z"
   }
-]
+    ]
+    return [{**template, "lab_id": lab_id} for template in templates]
 #     return [
 #   {
 #     "id": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",

@@ -1,19 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { isAxiosError } from "axios";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { labDeletionChallengeSchema, LabDeletionChallengeValues } from "../schemas/labUpdate.schema";
 import { labService, LabResponse } from "../api/lab.service";
-import { useAuthStore } from "@/store/useAuthStore";
 import { authService } from "@/features/auth/api/auth.service";
-import { AlertTriangle, Trash2, Power, Loader2 } from "lucide-react";
+import { AlertTriangle, Trash2, Power, HeartPulse } from "lucide-react";
 
 interface DangerZoneTabProps {
   labData: LabResponse;
 }
 
 export function DangerZoneTab({ labData }: DangerZoneTabProps) {
+  const router = useRouter();
   const [isDeactivating, setIsDeactivating] = useState(false);
   const [isActive, setIsActive] = useState(labData.is_active);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -23,10 +25,17 @@ export function DangerZoneTab({ labData }: DangerZoneTabProps) {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-    reset
   } = useForm<LabDeletionChallengeValues>({
     resolver: zodResolver(labDeletionChallengeSchema),
   });
+
+  const getApiErrorMessage = (error: unknown, fallback: string) => {
+    if (isAxiosError<{ detail?: unknown }>(error)) {
+      const detail = error.response?.data?.detail;
+      if (typeof detail === "string") return detail;
+    }
+    return error instanceof Error ? error.message : fallback;
+  };
 
   // 1. SOFT SUSPEND LOGIC
   const handleToggleActive = async () => {
@@ -35,8 +44,8 @@ export function DangerZoneTab({ labData }: DangerZoneTabProps) {
     try {
       // await labService.updateLab(labData.id, { is_active: !isActive });
       setIsActive(!isActive);
-    } catch (error: any) {
-      setApiError(error.response?.data?.detail || "Failed to update workspace status.");
+    } catch (error: unknown) {
+      setApiError(getApiErrorMessage(error, "Failed to update LabSpace status."));
     } finally {
       setIsDeactivating(false);
     }
@@ -59,9 +68,9 @@ export function DangerZoneTab({ labData }: DangerZoneTabProps) {
       await authService.refreshToken();
       // useAuthStore.getState().setActiveLabId(null);
       
-      window.location.href = "/onboarding"; // Force redirect to create/join new lab
-    } catch (error: any) {
-      setApiError(error.response?.data?.detail || "Authentication failed. Workspace not deleted.");
+      router.replace("/onboarding");
+    } catch (error: unknown) {
+      setApiError(getApiErrorMessage(error, "Authentication failed. LabSpace not deleted."));
     }
   };
 
@@ -70,7 +79,7 @@ export function DangerZoneTab({ labData }: DangerZoneTabProps) {
       
       <div>
         <h2 className="text-lg font-bold text-slate-900">Danger Zone</h2>
-        <p className="text-sm text-slate-500 mt-1">Destructive actions and workspace suspension controls.</p>
+        <p className="text-sm text-slate-500 mt-1">Destructive actions and LabSpace suspension controls.</p>
       </div>
 
       {apiError && (
@@ -80,10 +89,10 @@ export function DangerZoneTab({ labData }: DangerZoneTabProps) {
         </div>
       )}
 
-      {/* ACTION 1: SUSPEND WORKSPACE */}
+      {/* ACTION 1: SUSPEND LABSPACE */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 p-6 border border-slate-200 rounded-2xl bg-white shadow-sm">
         <div>
-          <h3 className="text-sm font-bold text-slate-900">{isActive ? "Suspend Workspace" : "Reactivate Workspace"}</h3>
+          <h3 className="text-sm font-bold text-slate-900">{isActive ? "Suspend LabSpace" : "Reactivate LabSpace"}</h3>
           <p className="text-xs text-slate-500 mt-1.5 max-w-md leading-relaxed">
             {isActive 
               ? "Instantly revokes access for all staff and pauses API keys. Historical patient data and reports will be securely retained." 
@@ -99,7 +108,7 @@ export function DangerZoneTab({ labData }: DangerZoneTabProps) {
               : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
           }`}
         >
-          {isDeactivating ? <Loader2 className="animate-spin" size={16} /> : <Power size={16} />}
+          {isDeactivating ? <HeartPulse className="animate-pulse" size={16} aria-hidden="true" /> : <Power size={16} />}
           {isActive ? "Pause Operations" : "Resume Operations"}
         </button>
       </div>
@@ -108,7 +117,7 @@ export function DangerZoneTab({ labData }: DangerZoneTabProps) {
       <div className="border border-red-200 rounded-2xl bg-red-50/30 overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 p-6">
           <div>
-            <h3 className="text-sm font-bold text-red-700">Delete Workspace Permanently</h3>
+            <h3 className="text-sm font-bold text-red-700">Delete LabSpace permanently</h3>
             <p className="text-xs text-red-600/80 mt-1.5 max-w-md leading-relaxed">
               This action is irreversible. All medical registers, patient histories, and staff access records will be permanently erased.
             </p>
@@ -118,7 +127,7 @@ export function DangerZoneTab({ labData }: DangerZoneTabProps) {
             className="shrink-0 flex items-center justify-center gap-2 px-5 py-2.5 bg-red-100 text-red-700 hover:bg-red-600 hover:text-white rounded-xl text-sm font-bold transition-all border border-red-200"
           >
             <Trash2 size={16} />
-            {showDeleteChallenge ? "Cancel Deletion" : "Delete Workspace"}
+            {showDeleteChallenge ? "Cancel deletion" : "Delete LabSpace"}
           </button>
         </div>
 
@@ -159,7 +168,7 @@ export function DangerZoneTab({ labData }: DangerZoneTabProps) {
                 disabled={isSubmitting}
                 className="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl shadow-lg shadow-red-500/20 transition-all disabled:opacity-50"
               >
-                {isSubmitting ? <Loader2 className="animate-spin" size={18} /> : <AlertTriangle size={18} />}
+                {isSubmitting ? <HeartPulse className="animate-pulse" size={18} aria-hidden="true" /> : <AlertTriangle size={18} />}
                 {isSubmitting ? "Terminating Data..." : "I understand the consequences, delete this lab"}
               </button>
             </form>

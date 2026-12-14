@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "PulseLIMS",
-  description: "PulseLIMS is a laboratory information management system (LIMS) designed to streamline laboratory workflows, manage samples, and ensure data integrity. It provides a user-friendly interface for tracking experiments, managing inventory, and generating reports.",
+  description: "PulseLIMS is a laboratory information management system for patient intake, specimen tracking, LabFlow, and report release.",
   icons: {
     icon: "/logo.png", // Path relative to the public folder
   },

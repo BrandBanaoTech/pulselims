@@ -1,802 +1,877 @@
 "use client";
-import { useEffect, useState } from "react";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { AxiosError } from "axios";
+import { createPortal } from "react-dom";
+import { CheckCircle2, Copy, ExternalLink, HeartPulse, Printer, Save, Send, ShieldCheck, Share2, X } from "lucide-react";
 import ReportLayout from "@/features/reports/components/Layout/Report";
 import Intake from "@/features/reports/components/Intake";
 import Results from "@/features/reports/components/Results";
-import { LabResponse, labService } from "@/features/labs/api/lab.service";
+import { printComponent } from "@/features/reports/utils/printComponent";
+import {
+  ReportDraftPayload,
+  ReportRecord,
+  ReportShare,
+  reportService,
+} from "@/features/reports/api/report.services";
+import { normalizeReportTemplateSettings } from "@/features/templates/reportTemplates";
 import { useAuthStore } from "@/store/useAuthStore";
+import { doctorService, type DoctorRecord } from "@/features/labs/api/doctor.service";
 
-
-interface ReportTemplate {
-  primary_color: string;
-  secondary_color: string;
-  accent_color: string;
-  header_layout: "left-aligned" | "centered" | "split";
-  font_family: string;
+function getErrorMessage(error: unknown) {
+  const detail = (error as AxiosError<{ detail?: string | { msg?: string }[] }>).response?.data?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return detail.map((item) => item.msg).filter(Boolean).join(" ");
+  return "The report could not be saved. Check your connection and try again.";
 }
 
-
-export default function Report() {
-  const [labData, setLabData] = useState<LabResponse>();
+export default function ReportPage() {
+  const params = useParams();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const intakeId = params?.patientId as string | undefined;
   const activeLab = useAuthStore((state) => state.activeLab);
+  const canEditReports = useAuthStore((state) => state.hasPermission("manage_intakes"));
+  const canReviewReports = useAuthStore((state) => state.hasPermission("review_reports"));
+  const canApproveReports = useAuthStore((state) => state.hasPermission("approve_reports"));
+  const canReleaseReports = useAuthStore((state) => state.hasPermission("release_reports"));
+  const canShareReports = useAuthStore((state) => state.hasPermission("share_reports"));
+  const [report, setReport] = useState<ReportRecord | null>(null);
+  const [loadedRequestKey, setLoadedRequestKey] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isApproving, setIsApproving] = useState(false);
+  const [isTransitioning, setIsTransitioning] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [printPreviewOpen, setPrintPreviewOpen] = useState(false);
+  const printPreviewBodyRef = useRef<HTMLDivElement>(null);
+  const [includePrintHeader, setIncludePrintHeader] = useState(true);
+  const [includePrintFooter, setIncludePrintFooter] = useState(true);
+  const [usePreprintedPaper, setUsePreprintedPaper] = useState(false);
+  const [topReservedMm, setTopReservedMm] = useState(35);
+  const [bottomReservedMm, setBottomReservedMm] = useState(24);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [recipientType, setRecipientType] = useState<"patient" | "doctor">("patient");
+  const [recipientEmail, setRecipientEmail] = useState("");
+  const [doctorId, setDoctorId] = useState("");
+  const [consentConfirmed, setConsentConfirmed] = useState(false);
+  const [doctors, setDoctors] = useState<DoctorRecord[]>([]);
+  const [shares, setShares] = useState<ReportShare[]>([]);
+  const [shareError, setShareError] = useState("");
+  const [isSharing, setIsSharing] = useState(false);
+  const [shareDialogOpen, setShareDialogOpen] = useState(false);
+  const shareDialogVisible = shareDialogOpen || searchParams.get("share") === "1";
+  const [shareChannel, setShareChannel] = useState<"email" | "whatsapp" | "copy">("email");
+  const [shareDelivery, setShareDelivery] = useState<{
+    url: string;
+    phone: string | null;
+    message: string;
+    email: string;
+  } | null>(null);
 
-  const template: ReportTemplate = labData?.template || {
-        primary_color: "#0f172a", 
-        secondary_color: "#475569",
-        accent_color: "#059669",
-        header_layout: "split",
-        font_family: "'Inter', system-ui, sans-serif",
+  useEffect(() => {
+    let active = true;
+    if (!intakeId || !activeLab) return;
+
+    const requestKey = `${intakeId}:${activeLab}`;
+    reportService.getReport(intakeId)
+      .then((reportData) => {
+        if (!active) return;
+        setReport(reportData);
+        setRecipientEmail(reportData.intake.patient_email || "");
+        setDoctorId(reportData.intake.referring_doctor_id || "");
+        setErrorMessage("");
+        setLoadedRequestKey(requestKey);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setErrorMessage(getErrorMessage(error));
+        setLoadedRequestKey(requestKey);
+      });
+
+    return () => {
+      active = false;
     };
+  }, [intakeId, activeLab]);
 
-    useEffect(() => {
-        const fetchLabData = async () => {
-            if (!activeLab) return;
-            try {
-                const data = await labService.getLabDetails(activeLab);
-                setLabData(data);
-            } catch (error) {
-                console.error("Error fetching lab data:", error);
+  const closeShareDialog = useCallback(() => {
+    setShareDialogOpen(false);
+    if (searchParams.get("share") === "1" && intakeId) {
+      router.replace(`/reports/${intakeId}`, { scroll: false });
+    }
+  }, [intakeId, router, searchParams]);
+
+  useEffect(() => {
+    if (!intakeId || !activeLab || !canShareReports || report?.status !== "released") return;
+    let active = true;
+    Promise.all([reportService.listShares(intakeId), doctorService.list()])
+      .then(([shareRecords, doctorRecords]) => {
+        if (!active) return;
+        setShares(shareRecords);
+        setDoctors(doctorRecords);
+      })
+      .catch(() => {
+        if (active) setShareError("Sharing details could not be loaded.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [intakeId, activeLab, canShareReports, report?.status]);
+
+  useEffect(() => {
+    if (!shareDialogVisible) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeShareDialog();
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [closeShareDialog, shareDialogVisible]);
+
+  useEffect(() => {
+    if (!printPreviewOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !isPrinting) setPrintPreviewOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [isPrinting, printPreviewOpen]);
+
+  useEffect(() => {
+    if (printPreviewOpen && printPreviewBodyRef.current) {
+      printPreviewBodyRef.current.scrollTop = 0;
+    }
+  }, [printPreviewOpen]);
+
+  const handleCreateShare = async () => {
+    if (!intakeId || !consentConfirmed) return;
+    if (recipientType === "patient" && !recipientEmail.trim()) {
+      setShareError("Enter an email address for the access code.");
+      return;
+    }
+    setIsSharing(true);
+    setShareError("");
+    setShareDelivery(null);
+    try {
+      const created = await reportService.createShare(intakeId, {
+        recipient_type: recipientType,
+        ...(recipientType === "doctor" ? { doctor_id: doctorId } : {}),
+        ...(recipientType === "patient" ? { recipient_email: recipientEmail.trim() } : {}),
+        patient_consent_confirmed: consentConfirmed,
+      });
+      setShareDelivery({
+        url: created.secure_url,
+        phone: created.recipient_phone,
+        message: created.whatsapp_message,
+        email: created.recipient_email,
+      });
+      setConsentConfirmed(false);
+      setShares(await reportService.listShares(intakeId));
+    } catch (error) {
+      setShareError(getErrorMessage(error));
+    } finally {
+      setIsSharing(false);
+    }
+  };
+
+  const handleRevokeShare = async (shareId: string) => {
+    if (!intakeId) return;
+    try {
+      await reportService.revokeShare(intakeId, shareId);
+      setShares(await reportService.listShares(intakeId));
+    } catch (error) {
+      setShareError(getErrorMessage(error));
+    }
+  };
+
+  const copyShareUrl = async () => {
+    if (!shareDelivery) return;
+    try {
+      await navigator.clipboard.writeText(shareDelivery.url);
+      setShareError("Protected link copied. The access code is sent to the recipient's email.");
+    } catch {
+      setShareError("Could not copy the link. Copy it from the displayed URL.");
+    }
+  };
+
+  const whatsappUrl = shareDelivery?.phone
+    ? `https://wa.me/${(() => {
+        const digits = shareDelivery.phone!.replace(/\D/g, "");
+        return digits.length === 10 ? `91${digits}` : digits;
+      })()}?text=${encodeURIComponent(shareDelivery.message)}`
+    : null;
+  const selectedDoctor = doctors.find((doctor) => doctor.id === doctorId);
+
+  const buildDraftPayload = useCallback((currentReport: ReportRecord): ReportDraftPayload => ({
+    clinical_notes: currentReport.clinical_notes,
+    results: currentReport.groups.flatMap((group) =>
+      group.parameters.map((parameter) => ({
+        lab_test_id: group.lab_test_id,
+        parameter_id: parameter.id,
+        result_value: parameter.result_value,
+      }))
+    ),
+  }), []);
+
+  const handleResultChange = (labTestId: string, parameterId: string, value: string) => {
+    setReport((current) => current && ({
+      ...current,
+      groups: current.groups.map((group) =>
+        group.lab_test_id !== labTestId
+          ? group
+          : {
+              ...group,
+              parameters: group.parameters.map((parameter) =>
+                parameter.id !== parameterId
+                  ? parameter
+                  : { ...parameter, result_value: value, flag: "" }
+              ),
             }
-        };
-        fetchLabData();
-    }, [activeLab]);
+      ),
+    }));
+  };
+
+  const saveDraft = async (currentReport: ReportRecord) => {
+    if (!intakeId) return null;
+    const saved = await reportService.saveDraft(intakeId, buildDraftPayload(currentReport));
+    setReport(saved);
+    return saved;
+  };
+
+  const handleSave = async () => {
+    if (!report) return;
+    setIsSaving(true);
+    setErrorMessage("");
+    try {
+      await saveDraft(report);
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleApprove = async () => {
+    if (!report || !intakeId) return;
+    setIsApproving(true);
+    setErrorMessage("");
+    try {
+      const approved = await reportService.approve(intakeId);
+      setReport(approved);
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setIsApproving(false);
+    }
+  };
+
+  const handleReview = async () => {
+    if (!report || !intakeId) return;
+    setIsTransitioning(true);
+    setErrorMessage("");
+    try {
+      if (canEditReports) {
+        const saved = await saveDraft(report);
+        if (!saved) return;
+      }
+      setReport(await reportService.review(intakeId));
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setIsTransitioning(false);
+    }
+  };
+
+  const handleRelease = async () => {
+    if (!report || !intakeId) return;
+    setIsTransitioning(true);
+    setErrorMessage("");
+    try {
+      setReport(await reportService.release(intakeId));
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setIsTransitioning(false);
+    }
+  };
+
+  const handleAmendment = async () => {
+    if (!intakeId || !window.confirm("Create a new draft amendment? The released version will remain unchanged.")) return;
+    setIsTransitioning(true);
+    setErrorMessage("");
+    try {
+      setReport(await reportService.createAmendment(intakeId));
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setIsTransitioning(false);
+    }
+  };
+
+  const openPrintPreview = () => {
+    if (!report || report.status !== "released") return;
+    const settings = normalizeReportTemplateSettings(report.lab.report_template_settings);
+    const usesPreprintedStationery =
+      settings.selected_template_id === "preprinted-stationery"
+      || (!settings.print_header && !settings.print_footer);
+    setIncludePrintHeader(settings.print_header);
+    setIncludePrintFooter(settings.print_footer);
+    setUsePreprintedPaper(usesPreprintedStationery);
+    setPrintPreviewOpen(true);
+  };
+
+  const handlePrint = async () => {
+    if (!report || report.status !== "released") return;
+    setIsPrinting(true);
+    setErrorMessage("");
+    try {
+      await printComponent(document.getElementById("report-print-area"), {
+        pageTitle: `Lab_Report_${report.intake.accession_number}`,
+        pageSize: "A4",
+        margin: "8mm",
+        includeHeader: !usePreprintedPaper && includePrintHeader,
+        includeFooter: !usePreprintedPaper && includePrintFooter,
+        ...(usePreprintedPaper ? { topReservedMm, bottomReservedMm } : {}),
+      });
+      setPrintPreviewOpen(false);
+    } catch (error) {
+      console.error("Unable to print the approved report.", error);
+      setErrorMessage("Unable to prepare the report for printing. Please try again.");
+    } finally {
+      setIsPrinting(false);
+    }
+  };
+
+  if (!intakeId || !activeLab) {
+    return (
+      <div role="alert" className="mx-auto mt-8 max-w-2xl rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+        Select a LabSpace to open this report.
+      </div>
+    );
+  }
+
+  const requestKey = `${intakeId}:${activeLab}`;
+  if (loadedRequestKey !== requestKey) {
+    return (
+      <div className="flex min-h-64 items-center justify-center gap-3 text-sm text-slate-600">
+        <HeartPulse className="h-5 w-5 animate-pulse" aria-hidden="true" />
+        Loading laboratory report…
+      </div>
+    );
+  }
+
+  if (errorMessage || !report) {
+    return (
+      <div role="alert" className="mx-auto mt-8 max-w-2xl rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">
+        {errorMessage || "Unable to load this report."}
+      </div>
+    );
+  }
+
+  const isDraft = report.status === "draft";
+  const isReleased = report.status === "released";
+  const isArchived = ["completed", "cancelled"].includes(report.intake.intake_status);
+  const transitionBusy = isSaving || isApproving || isTransitioning;
+  const statusColor = isReleased
+    ? "bg-emerald-100 text-emerald-800"
+    : report.status === "approved"
+      ? "bg-blue-100 text-blue-800"
+      : report.status === "reviewed"
+        ? "bg-violet-100 text-violet-800"
+        : "bg-amber-100 text-amber-800";
+  const reportContent = (
+    <>
+      <Intake intake={report.intake} groups={report.groups} reportedAt={report.released_at} />
+      {report.intake.clinical_notes && (
+        <p className="mb-3 text-xs text-slate-700">
+          <strong>Clinical history:</strong> {report.intake.clinical_notes}
+        </p>
+      )}
+      <Results groups={report.groups} disabled={!isDraft || isArchived} onResultChange={handleResultChange} />
+      <label className="mt-5 block break-inside-avoid text-xs font-semibold text-slate-800">
+        Laboratory interpretation / remarks
+        {!isDraft || isArchived ? (
+          <p className="mt-1 whitespace-pre-wrap font-normal">{report.clinical_notes || "—"}</p>
+        ) : (
+          <textarea
+            value={report.clinical_notes}
+            onChange={(event) => setReport((current) => current ? { ...current, clinical_notes: event.target.value } : current)}
+            maxLength={4000}
+            rows={3}
+            className="mt-1 w-full rounded border border-slate-300 p-2 font-normal print:hidden"
+            placeholder="Optional report-specific interpretation or remarks"
+          />
+        )}
+      </label>
+    </>
+  );
+  const templateSettings = normalizeReportTemplateSettings(report.lab.report_template_settings);
+  const missingResultMetadata = report.groups.flatMap((group) =>
+    group.parameters
+      .filter((parameter) =>
+        parameter.value_type === "numeric"
+        && parameter.result_value.trim()
+        && (!parameter.unit.trim() || !parameter.reference_value.trim()),
+      )
+      .map((parameter) => ({
+        key: `${group.lab_test_id}-${parameter.id}`,
+        name: parameter.name,
+        missing: [
+          !parameter.unit.trim() ? "unit" : "",
+          !parameter.reference_value.trim() ? "reference interval" : "",
+        ].filter(Boolean).join(" and "),
+      })),
+  );
 
   return (
-    <div className="relative mx-auto bg-white shadow-lg print:shadow-none print:m-0 w-full max-w-[210mm] min-h-[297mm] p-[10mm] sm:p-[15mm] text-black text-sm leading-snug box-border flex flex-col"
-      // A4 Size  
-      style={
-          {
-            "--primary-color": template.primary_color,
-            fontFamily: template.font_family,
-          } as React.CSSProperties
-        }
-      >
-      {/* Watermark */}
-      {labData?.logo_url && (
-          <div className="absolute inset-0 flex justify-center items-center opacity-[0.03] pointer-events-none z-0">
-            <img src={labData.logo_url} alt="watermark" className="w-96 grayscale" />
+    <div className="mx-auto max-w-[210mm] space-y-4 pb-8">
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm print:hidden">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-sm font-bold text-slate-900">Report {report.intake.accession_number} · v{report.version_number}</h1>
+            <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${statusColor}`}>
+              {report.status}
+            </span>
           </div>
+          <p className="mt-1 text-xs text-slate-500">
+            {isReleased
+              ? `Released by ${report.released_by || "authorized staff"}${report.released_at ? ` on ${new Date(report.released_at).toLocaleString()}` : ""}. This version is immutable.`
+              : report.status === "approved"
+                ? `Approved by ${report.approved_by || "authorized staff"}. Awaiting release.`
+                : report.status === "reviewed"
+                  ? `Reviewed by ${report.reviewed_by || "authorized staff"}. Awaiting approval.`
+                  : "Draft changes are saved to this version. Review, approval, and release are required before printing or sharing."}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {isDraft && canEditReports && !isArchived && (
+            <button
+              onClick={handleSave}
+              disabled={transitionBusy}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {isSaving ? <HeartPulse className="h-4 w-4 animate-pulse" aria-hidden="true" /> : <Save className="h-4 w-4" />}
+              Save draft
+            </button>
+          )}
+          {isDraft && canReviewReports && !isArchived && (
+            <button
+              onClick={handleReview}
+              disabled={transitionBusy || !report.id}
+              className="inline-flex items-center gap-2 rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-50"
+            >
+              {isTransitioning ? <HeartPulse className="h-4 w-4 animate-pulse" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" />}
+              Submit for review
+            </button>
+          )}
+          {report.status === "reviewed" && canApproveReports && !isArchived && (
+            <button onClick={handleApprove} disabled={transitionBusy} className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50">
+              {isApproving ? <HeartPulse className="h-4 w-4 animate-pulse" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" />}
+              Approve report
+            </button>
+          )}
+          {report.status === "approved" && canReleaseReports && !isArchived && (
+            <button onClick={handleRelease} disabled={transitionBusy} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+              {isTransitioning ? <HeartPulse className="h-4 w-4 animate-pulse" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" />}
+              Release report
+            </button>
+          )}
+          {isReleased && (
+            <button
+              onClick={openPrintPreview}
+              disabled={isPrinting}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {isPrinting ? <HeartPulse className="h-4 w-4 animate-pulse" aria-hidden="true" /> : <Printer className="h-4 w-4" />}
+              {isPrinting ? "Preparing..." : "Print / Save as PDF"}
+            </button>
+          )}
+          {canShareReports && isReleased && (
+            <button
+              type="button"
+              onClick={() => setShareDialogOpen(true)}
+              title={isReleased ? "Share this released report" : "Review, approve, and release the report before sharing"}
+              className="inline-flex items-center gap-2 rounded-lg border border-teal-300 px-3 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50"
+            >
+              <Share2 className="h-4 w-4" /> Share report
+            </button>
+          )}
+        </div>
+        {errorMessage && <p role="alert" className="w-full text-xs font-medium text-rose-700">{errorMessage}</p>}
+      </section>
+
+      {isArchived && (
+        <div role="status" className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700 print:hidden">
+          <span className="font-bold">Read-only history.</span>
+          <span>This archived intake and its report cannot be edited or amended.</span>
+        </div>
       )}
-      {labData? (
-      <ReportLayout labData={labData}>
-        <Intake />
-        <Results />
+
+      {missingResultMetadata.length > 0 && (
+        <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 print:hidden">
+          <p className="font-bold">Some numeric results are missing configured report details.</p>
+          <ul className="mt-2 list-inside list-disc space-y-1">
+            {missingResultMetadata.map((item) => (
+              <li key={item.key}>{item.name}: missing {item.missing}</li>
+            ))}
+          </ul>
+          <p className="mt-2">
+            Configure these values in the Diagnostic Dictionary. Released versions stay immutable; create an amended version after correcting the configuration. Reference values are never guessed.
+          </p>
+        </div>
+      )}
+
+      {printPreviewOpen && isReleased && typeof document !== "undefined" && createPortal(
+        <div
+          className="fixed inset-0 z-[210] flex items-center justify-center bg-slate-950/60 p-3 print:hidden sm:p-6"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isPrinting) setPrintPreviewOpen(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="print-report-title"
+            className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+          >
+            <header className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
+              <div>
+                <h2 id="print-report-title" className="text-base font-bold text-slate-900">Print report preview</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Preview this released version before printing or saving as PDF.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPrintPreviewOpen(false)}
+                disabled={isPrinting}
+                aria-label="Close print preview"
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </header>
+            <div ref={printPreviewBodyRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+              <aside className="mx-auto max-w-[210mm] space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <fieldset>
+                  <legend className="mb-3 text-sm font-bold text-slate-900">Page content</legend>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={usePreprintedPaper}
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setUsePreprintedPaper(checked);
+                          if (checked) {
+                            setIncludePrintHeader(false);
+                            setIncludePrintFooter(false);
+                          } else {
+                            setIncludePrintHeader(templateSettings.print_header);
+                            setIncludePrintFooter(templateSettings.print_footer);
+                          }
+                        }}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700"
+                      />
+                      <span>
+                        <span className="block font-semibold">Use pre-printed stationery</span>
+                        <span className="mt-0.5 block text-xs text-slate-500">
+                          Hide printed branding, keep the verification QR, and reserve template space.
+                        </span>
+                      </span>
+                    </label>
+                    <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={!usePreprintedPaper && includePrintHeader}
+                        disabled={usePreprintedPaper}
+                        onChange={(event) => setIncludePrintHeader(event.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 text-teal-700 disabled:opacity-50"
+                      />
+                      Include laboratory header
+                    </label>
+                    <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={!usePreprintedPaper && includePrintFooter}
+                        disabled={usePreprintedPaper}
+                        onChange={(event) => setIncludePrintFooter(event.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 text-teal-700 disabled:opacity-50"
+                      />
+                      Include report footer
+                    </label>
+                  </div>
+                </fieldset>
+                {usePreprintedPaper && (
+                  <div className="grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                    <label className="text-xs font-semibold text-slate-700">
+                      Top reserved space (mm)
+                      <input
+                        type="number"
+                        min={0}
+                        max={80}
+                        value={topReservedMm}
+                        onChange={(event) => setTopReservedMm(Math.min(80, Math.max(0, Number(event.target.value) || 0)))}
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold text-slate-700">
+                      Bottom reserved space (mm)
+                      <input
+                        type="number"
+                        min={0}
+                        max={80}
+                        value={bottomReservedMm}
+                        onChange={(event) => setBottomReservedMm(Math.min(80, Math.max(0, Number(event.target.value) || 0)))}
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm"
+                      />
+                    </label>
+                    <p className="text-xs text-slate-500 sm:max-w-52">
+                      Adjust blank areas to match your pre-printed header and footer.
+                    </p>
+                  </div>
+                )}
+                {missingResultMetadata.length > 0 && (
+                  <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">
+                    This released version has missing unit or reference interval values for{" "}
+                    {missingResultMetadata.map((item) => item.name).join(", ")}. The preview keeps the approved snapshot and does not infer clinical values.
+                  </p>
+                )}
+              </aside>
+              <div className="mx-auto max-w-[210mm]">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">A4 live preview</p>
+                <ReportLayout
+                  id="report-print-preview"
+                  labData={report.lab}
+                  reportStatus={report.status}
+                  verificationUrl={report.verification_url}
+                  showHeader={!usePreprintedPaper && includePrintHeader}
+                  showFooter={!usePreprintedPaper && includePrintFooter}
+                  topReservedMm={usePreprintedPaper ? topReservedMm : undefined}
+                  bottomReservedMm={usePreprintedPaper ? bottomReservedMm : undefined}
+                >
+                  {reportContent}
+                </ReportLayout>
+              </div>
+            </div>
+            <footer className="flex items-center justify-between gap-3 border-t border-slate-200 px-5 py-3">
+              <p className="text-xs text-slate-500">A4 · {report.intake.accession_number} · v{report.version_number}</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPrintPreviewOpen(false)}
+                  disabled={isPrinting}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrint}
+                  disabled={isPrinting}
+                  className="inline-flex items-center gap-2 rounded-lg bg-teal-800 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-900 disabled:opacity-50"
+                >
+                  {isPrinting ? <HeartPulse className="h-4 w-4 animate-pulse" aria-hidden="true" /> : <Printer className="h-4 w-4" />}
+                  {isPrinting ? "Preparing..." : "Print now"}
+                </button>
+              </div>
+            </footer>
+          </section>
+        </div>,
+        document.body,
+      )}
+
+      {shareDialogVisible && canShareReports && isReleased && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/50 p-4 print:hidden" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) closeShareDialog();
+        }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="share-report-title" className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" />
+            <div className="flex-1">
+              <h2 id="share-report-title" className="text-sm font-bold text-slate-900">Share released report</h2>
+              <p className="mt-1 text-xs text-slate-600">
+                Choose the recipient and delivery method. Access is protected by a code sent to their email; WhatsApp contains only the protected link, never the report or code. Links expire after 7 days and can be revoked.
+              </p>
+            </div>
+            <button type="button" onClick={closeShareDialog} aria-label="Close share dialog" className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-xs font-semibold text-slate-700">
+              Recipient
+              <select
+                value={recipientType}
+                onChange={(event) => {
+                  setRecipientType(event.target.value as "patient" | "doctor");
+                  setShareDelivery(null);
+                }}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm"
+              >
+                <option value="patient">Patient</option>
+                <option value="doctor">Referring doctor for review</option>
+              </select>
+            </label>
+            {recipientType === "doctor" && (
+              <label className="text-xs font-semibold text-slate-700">
+                Referring doctor
+                <select
+                  value={doctorId}
+                  onChange={(event) => {
+                    setDoctorId(event.target.value);
+                    setShareDelivery(null);
+                  }}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm"
+                >
+                  <option value="">Select a doctor</option>
+                  {doctors.map((doctor) => (
+                    <option key={doctor.id} value={doctor.id}>{doctor.name} · {doctor.email}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+          {recipientType === "patient" && (
+            <label className="block text-xs font-semibold text-slate-700">
+              Patient email for access code
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                value={recipientEmail}
+                onChange={(event) => {
+                  setRecipientEmail(event.target.value);
+                  setShareDelivery(null);
+                }}
+                placeholder="patient@example.com"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm"
+              />
+            </label>
+          )}
+          <fieldset>
+            <legend className="mb-2 text-xs font-semibold text-slate-700">Delivery method</legend>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {([
+                ["email", "Email protected link"],
+                ["whatsapp", "WhatsApp protected link"],
+                ["copy", "Copy protected link"],
+              ] as const).map(([value, label]) => (
+                <label key={value} className={`flex items-center gap-2 rounded-lg border p-2.5 text-xs font-medium ${value === "whatsapp" && !(recipientType === "patient" ? report.intake.patient_phone : selectedDoctor?.phone) ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${shareChannel === value ? "border-teal-600 bg-teal-50 text-teal-900" : "border-slate-200 text-slate-700"}`}>
+                  <input type="radio" name="share-channel" value={value} checked={shareChannel === value} disabled={value === "whatsapp" && !(recipientType === "patient" ? report.intake.patient_phone : selectedDoctor?.phone)} onChange={() => setShareChannel(value)} />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <p className="text-xs text-slate-600">
+            Verification code recipient: <strong>{recipientType === "patient" ? recipientEmail || "Enter a patient email address" : selectedDoctor?.email || "Select a doctor with an email address"}</strong>
+          </p>
+          <label className="flex items-start gap-2 text-xs text-slate-700">
+            <input
+              type="checkbox"
+              checked={consentConfirmed}
+              onChange={(event) => setConsentConfirmed(event.target.checked)}
+              className="mt-0.5"
+            />
+            I confirm the patient has authorized sending this report to the selected recipient.
+          </label>
+          <button
+            type="button"
+            onClick={handleCreateShare}
+            disabled={
+              !consentConfirmed
+              || isSharing
+              || (recipientType === "doctor" && (!doctorId || !selectedDoctor?.email))
+              || (recipientType === "patient" && !recipientEmail.trim())
+            }
+            className="inline-flex items-center gap-2 rounded-lg bg-teal-800 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-900 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isSharing ? <HeartPulse className="h-4 w-4 animate-pulse" aria-hidden="true" /> : <Send className="h-4 w-4" />}
+            Create protected share
+          </button>
+          {shareDelivery && (
+            <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950">
+              <p>Access code emailed to <strong>{shareDelivery.email}</strong>.</p>
+              <p className="break-all font-mono">{shareDelivery.url}</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={copyShareUrl} className="inline-flex items-center gap-1 rounded border border-emerald-300 px-2 py-1 font-semibold">
+                  <Copy className="h-3.5 w-3.5" /> Copy protected link
+                </button>
+                {shareChannel === "whatsapp" && whatsappUrl && (
+                  <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded border border-emerald-300 px-2 py-1 font-semibold">
+                    <ExternalLink className="h-3.5 w-3.5" /> Open WhatsApp
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+          {shareError && <p role="status" className="text-xs text-slate-700">{shareError}</p>}
+          {shares.length > 0 && (
+            <div className="border-t border-slate-200 pt-3">
+              <h3 className="mb-2 text-xs font-bold text-slate-800">Share history and doctor feedback</h3>
+              <ul className="space-y-3">
+                {shares.map((share) => (
+                  <li key={share.id} className="rounded-lg bg-slate-50 p-3 text-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-slate-900">{share.recipient_name} · {share.recipient_type}</p>
+                        <p className="text-slate-600">{share.recipient_email} · expires {new Date(share.expires_at).toLocaleString()}</p>
+                        <p className="mt-1 text-slate-500">
+                          {share.revoked_at ? "Revoked" : share.accessed_at ? "Accessed" : "Not accessed"}
+                        </p>
+                      </div>
+                      {!share.revoked_at && new Date(share.expires_at) > new Date() && (
+                        <button type="button" onClick={() => void handleRevokeShare(share.id)} className="font-semibold text-rose-700 underline">
+                          Revoke access
+                        </button>
+                      )}
+                    </div>
+                    {share.review_notes.map((note) => (
+                      <p key={note.id} className="mt-2 border-l-2 border-teal-500 pl-2 text-slate-700">
+                        <strong>Doctor feedback:</strong> {note.message}
+                      </p>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          </section>
+        </div>
+      )}
+      <ReportLayout
+        labData={report.lab}
+        reportStatus={report.status}
+        verificationUrl={report.verification_url}
+      >
+        {reportContent}
       </ReportLayout>
-      ) : ("")}
+      {(report.history.length > 0 || (isReleased && canEditReports && !isArchived)) && (
+        <details className="mt-4 rounded-xl border border-slate-200 bg-white p-4 text-xs shadow-sm print:hidden">
+          <summary className="cursor-pointer font-bold text-slate-800">Version audit history</summary>
+          {report.history.length > 0 ? (
+            <ol className="mt-3 space-y-2">
+              {report.history.map((event, index) => (
+                <li key={`${event.action}-${event.created_at}-${index}`} className="text-slate-600">
+                  <span className="font-semibold text-slate-800">{event.actor_name}</span> {event.action.replaceAll("_", " ")} · {new Date(event.created_at).toLocaleString()}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="mt-3 text-slate-500">No audit events have been recorded for this version.</p>
+          )}
+          {isReleased && canEditReports && !isArchived && (
+            <button
+              type="button"
+              onClick={handleAmendment}
+              disabled={transitionBusy}
+              className="mt-4 inline-flex items-center gap-2 rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-50 disabled:opacity-50"
+            >
+              {isTransitioning ? <HeartPulse className="h-4 w-4 animate-pulse" aria-hidden="true" /> : <Save className="h-4 w-4" />}
+              Create amended version
+            </button>
+          )}
+        </details>
+      )}
     </div>
-  )
+  );
 }
-
-// import React, { memo } from "react";
-
-// // --- INTERFACES ---
-// interface ReportTemplate {
-//   primary_color: string;
-//   secondary_color: string;
-//   accent_color: string;
-//   header_layout: "left-aligned" | "centered" | "split";
-//   font_family: string;
-// }
-
-// interface LabAddress {
-//   street_1?: string;
-//   street_2?: string;
-//   city?: string;
-//   state?: string;
-//   zip_code?: string;
-//   country?: string;
-// }
-
-// // New interfaces for dynamic test results
-// export interface TestParameter {
-//   id: string;
-//   name: string;
-//   result: string | number;
-//   flag: "High" | "Low" | "Normal" | "";
-//   unit: string;
-//   referenceValue: string;
-// }
-
-// export interface TestGroup {
-//   groupName: string;
-//   parameters: TestParameter[];
-// }
-
-// interface ReportTemplateTabProps {
-//   labData: {
-//     name: string;
-//     logo_url?: string;
-//     address?: LabAddress;
-//     contact_phone?: string;
-//     mobile_2?: string;
-//     support_email?: string;
-//     website?: string;
-//     accreditation?: string;
-//     template?: ReportTemplate;
-//   };
-//   // Accepts dynamic data, falls back to mock data if not provided
-//   reportGroups?: TestGroup[]; 
-// }
-
-// const ReportTemplateTab = memo(({ labData, reportGroups }: ReportTemplateTabProps) => {
-//   // Default Template config
-//   const template: ReportTemplate = labData?.template || {
-//     primary_color: "#0f172a", // Very dark professional slate
-//     secondary_color: "#475569",
-//     accent_color: "#059669",
-//     header_layout: "split",
-//     font_family: "'Inter', system-ui, sans-serif",
-//   };
-
-//   const headerLayouts = {
-//     "left-aligned": "flex-row text-left",
-//     centered: "flex-col items-center text-center gap-4",
-//     split: "flex-row justify-between text-left items-center",
-//   };
-
-//   const formatAddress = (address?: LabAddress) => {
-//     if (!address) return "123 Health Avenue, Medical District, Cityville, 100021";
-//     const addressParts = [
-//       address.street_1, address.street_2, address.city,
-//       `${address.state || ""} ${address.zip_code || ""}`.trim(), address.country,
-//     ];
-//     return addressParts.filter(Boolean).join(", ");
-//   };
-
-//   // MOCK DATA: Used if no dynamic data is passed via props (Shows CBC & KFT)
-//   const data: TestGroup[] = reportGroups || [
-//     {
-//       groupName: "Complete Blood Count (CBC)",
-//       parameters: [
-//         { id: "p1", name: "Hemoglobin (Hb)", result: "14.2", flag: "Normal", unit: "g/dL", referenceValue: "13.0 - 17.0" },
-//         { id: "p2", name: "Total Leukocyte Count (TLC)", result: "11,500", flag: "High", unit: "cells/cu.mm", referenceValue: "4,000 - 10,000" },
-//         { id: "p3", name: "Platelet Count", result: "250", flag: "Normal", unit: "x10³/µL", referenceValue: "150 - 450" },
-//       ]
-//     },
-//     {
-//       groupName: "Kidney Function Test (KFT)",
-//       parameters: [
-//         { id: "p4", name: "Blood Urea Nitrogen (BUN)", result: "15", flag: "Normal", unit: "mg/dL", referenceValue: "7 - 20" },
-//         { id: "p5", name: "Serum Creatinine", result: "1.4", flag: "High", unit: "mg/dL", referenceValue: "0.6 - 1.2" },
-//         { id: "p6", name: "Calcium", result: "7.8", flag: "Low", unit: "mg/dL", referenceValue: "8.5 - 10.2" },
-//       ]
-//     }
-//   ];
-
-//   return (
-//     <div
-//       // A4 Sizing & Print Box Model - min-h ensures it stretches to full page
-//       className="relative mx-auto bg-white shadow-lg print:shadow-none print:m-0 w-full max-w-[210mm] min-h-[297mm] p-[10mm] sm:p-[15mm] text-black text-sm leading-snug box-border flex flex-col"
-//       style={
-//         {
-//           "--primary-color": template.primary_color,
-//           fontFamily: template.font_family,
-//         } as React.CSSProperties
-//       }
-//     >
-//       {/* Background Watermark (Grayscale for print safety) */}
-//       {labData?.logo_url && (
-//         <div className="absolute inset-0 flex justify-center items-center opacity-[0.03] pointer-events-none z-0">
-//           <img src={labData.logo_url} alt="watermark" className="w-96 grayscale" />
-//         </div>
-//       )}
-
-//       <div className="relative z-10 flex flex-col h-full flex-grow">
-        
-//         {/* ==========================================
-//             HEADER (BRAND COLOR ALLOWED)
-//         ========================================== */}
-//         <header className={`flex pb-4 mb-4 border-b-[3px] border-[var(--primary-color)] ${headerLayouts[template.header_layout]}`}>
-//           <div className={`${template.header_layout === "split" ? "order-1" : ""}`}>
-//             <h1 className="text-3xl font-black text-[var(--primary-color)] tracking-tight uppercase">
-//               {labData?.name || "PulseLIMS Diagnostics"}
-//             </h1>
-//             <p className="text-[11px] font-bold text-gray-700 mt-1 uppercase tracking-wider">
-//               {labData?.accreditation || "ISO 15189:2012 & NABL Accredited"}
-//             </p>
-//             <p className="text-[11px] text-gray-700 mt-1 max-w-md">
-//               {formatAddress(labData?.address)}
-//             </p>
-//             <p className="text-[11px] text-gray-700 mt-0.5 font-medium">
-//               {[labData?.contact_phone, labData?.mobile_2, labData?.support_email, labData?.website].filter(Boolean).join(" | ")}
-//             </p>
-//           </div>
-//           {labData?.logo_url && (
-//             <div className={`${template.header_layout === "split" ? "order-2" : ""}`}>
-//               <img src={labData.logo_url} alt="Lab Logo" className="h-16 w-auto object-contain" />
-//             </div>
-//           )}
-//         </header>
-
-//         {/* ==========================================
-//             PATIENT DEMOGRAPHICS (STRICT B&W)
-//         ========================================== */}
-//         <section className="border-[1.5px] border-black rounded-sm mb-6 text-[11px] bg-white">
-//           <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-black">
-//             <div className="p-2 space-y-1.5">
-//               <div className="flex justify-between"><span className="text-gray-600">Patient Name:</span> <span className="font-bold text-black uppercase">Mr. JOHN DOE</span></div>
-//               <div className="flex justify-between"><span className="text-gray-600">Age / Gender:</span> <span className="font-bold text-black">34 Y / Male</span></div>
-//               <div className="flex justify-between"><span className="text-gray-600">PID / UHID:</span> <span className="font-bold text-black">UHID-2026-8891</span></div>
-//             </div>
-//             <div className="p-2 space-y-1.5">
-//               <div className="flex justify-between"><span className="text-gray-600">Referred By:</span> <span className="font-bold text-black uppercase">Dr. A. SMITH, MD</span></div>
-//               <div className="flex justify-between"><span className="text-gray-600">Sample ID (SID):</span> <span className="font-bold text-black">SID-992811</span></div>
-//               <div className="flex justify-between"><span className="text-gray-600">Sample Type:</span> <span className="font-bold text-black">Serum & EDTA</span></div>
-//             </div>
-//             <div className="p-2 space-y-1.5 bg-gray-50 print:bg-transparent">
-//               <div className="flex justify-between"><span className="text-gray-600">Collected:</span> <span className="font-bold text-black">24 Oct 2026, 08:45 AM</span></div>
-//               <div className="flex justify-between"><span className="text-gray-600">Received:</span> <span className="font-bold text-black">24 Oct 2026, 09:15 AM</span></div>
-//               <div className="flex justify-between"><span className="text-gray-600">Reported:</span> <span className="font-bold text-black">24 Oct 2026, 02:15 PM</span></div>
-//             </div>
-//           </div>
-//         </section>
-
-//         {/* ==========================================
-//             DYNAMIC CLINICAL TABLE
-//         ========================================== */}
-//         <main className="flex-grow w-full">
-//           <table className="w-full text-left text-xs border-collapse">
-//             <thead className="table-header-group">
-//               <tr className="border-y-[1.5px] border-black bg-gray-100 print:bg-transparent text-black">
-//                 <th className="py-2 pl-2 font-bold w-[45%] uppercase tracking-wide">Investigation</th>
-//                 <th className="py-2 font-bold w-[15%] uppercase tracking-wide">Result</th>
-//                 <th className="py-2 font-bold text-center w-[10%] uppercase tracking-wide">Flag</th>
-//                 <th className="py-2 font-bold w-[12%] uppercase tracking-wide">Unit</th>
-//                 <th className="py-2 pr-2 font-bold uppercase tracking-wide">Reference Value</th>
-//               </tr>
-//             </thead>
-//             <tbody className="divide-y divide-gray-300 text-black">
-              
-//               {/* Loop through test groups dynamically */}
-//               {data.map((group, groupIndex) => (
-//                 <React.Fragment key={groupIndex}>
-                  
-//                   {/* Group Header */}
-//                   <tr className="break-inside-avoid">
-//                     <td colSpan={5} className="py-2.5 pl-2 font-extrabold bg-gray-50 print:bg-transparent uppercase mt-2 border-t-[1.5px] border-black underline decoration-gray-400 underline-offset-4">
-//                       {group.groupName}
-//                     </td>
-//                   </tr>
-
-//                   {/* Loop through parameters within the group */}
-//                   {group.parameters.map((param) => {
-//                     const isAbnormal = param.flag === "High" || param.flag === "Low";
-                    
-//                     // Formatting the flag string visually for B&W
-//                     let displayFlag = "-";
-//                     if (param.flag === "High") displayFlag = "High (↑)";
-//                     if (param.flag === "Low") displayFlag = "Low (↓)";
-
-//                     return (
-//                       <tr 
-//                         key={param.id} 
-//                         // If abnormal, font-bold applies to the ENTIRE row
-//                         className={`break-inside-avoid transition-colors ${
-//                           isAbnormal 
-//                             ? "font-extrabold bg-gray-100/50 print:bg-transparent" 
-//                             : "font-medium hover:bg-gray-50 print:hover:bg-transparent"
-//                         }`}
-//                       >
-//                         <td className="py-2 pl-2 text-black">{param.name}</td>
-//                         <td className="py-2 text-[13px] text-black">{param.result}</td>
-//                         <td className="py-2 text-center text-black">{displayFlag}</td>
-//                         <td className={`py-2 text-[11px] ${isAbnormal ? "text-black" : "text-gray-700"}`}>{param.unit}</td>
-//                         <td className={`py-2 pr-2 text-[11px] ${isAbnormal ? "text-black" : "text-gray-700"}`}>{param.referenceValue}</td>
-//                       </tr>
-//                     );
-//                   })}
-//                 </React.Fragment>
-//               ))}
-//             </tbody>
-//           </table>
-
-//           {/* Clinical Notes */}
-//           <div className="mt-5 text-[11px] text-black space-y-1.5 break-inside-avoid">
-//             <p><span className="font-bold">Interpretation Note:</span> Results flagged as High (↑) or Low (↓) are outside the biological reference interval. Clinical correlation is advised. Please consult your referring physician.</p>
-//           </div>
-//         </main>
-
-//         {/* ==========================================
-//             FOOTER (MT-AUTO PUSHES TO BOTTOM)
-//         ========================================== */}
-//         {/* ==========================================
-//     FOOTER (FLEXIBLE / SINGLE SIGNATURE)
-// ========================================== */}
-// <footer className="mt-auto pt-6 border-t-[1.5px] border-black break-inside-avoid">
-//   <div className="grid grid-cols-2 gap-8 items-end">
-    
-//     {/* LEFT: QR Code for Instant Verification */}
-//     <div className="flex items-center gap-4">
-//       <div className="w-14 h-14 border-[1.5px] border-black flex items-center justify-center text-[8px] text-black font-bold bg-white relative shrink-0">
-//         <span className="absolute inset-0 flex items-center justify-center">QR CODE</span>
-//       </div>
-//       <div>
-//         <p className="text-[10px] font-bold text-black uppercase">Verified via LIMS</p>
-//         <p className="text-[9px] text-gray-600">Scan to check authenticity online.</p>
-//       </div>
-//     </div>
-
-//     {/* RIGHT: Pathologist Signature (Only 1 required for local labs) */}
-//     <div className="flex flex-col items-end text-right">
-//       <div className="h-12 w-48 border-b border-dashed border-gray-400 mb-1 flex items-end justify-end pb-1">
-//         {/* Optional: <img src={labData.pathologist_signature} className="h-10 object-contain" /> */}
-//       </div>
-//       <p className="font-bold text-xs text-black uppercase">Dr. Sarah Jenkins, MD</p>
-//       <p className="text-[10px] text-gray-600">Consultant Pathologist (Reg: 88219)</p>
-//     </div>
-    
-//   </div>
-
-//   <div className="mt-6 flex flex-col items-center justify-center border-t border-gray-300 pt-3">
-//     <p className="text-[11px] font-bold tracking-widest uppercase mb-1 text-black">*** End of Report ***</p>
-//     <p className="text-[9px] text-gray-500 text-center max-w-2xl">
-//       This is an electronically generated report authenticated by a registered medical practitioner.
-//     </p>
-//   </div>
-// </footer>
-
-//       </div>
-//     </div>
-//   );
-// });
-
-// export default ReportTemplateTab;
-// // "use client";
-// // import { ReportPreview } from "@/features/reports/components/ReportPreview";
-// // import { useReportStore } from "@/store/useReportStore";
-// // import { ClassicTemplate } from "@/features/reports/templates/ClassicTemplate";
-// // import { ModernTemplate } from "@/features/reports/templates/ModernTemplate";
-// // import { MinimalTemplate } from "@/features/reports/templates/MinimalTemplate";
-
-// // export default function DocumentEditorPage(){
-// //    const { status, config } = useReportStore();
-// //   // const { patient, setPatient, status, setStatus, resetReport } = useReportStore();
-// //   // Dynamic template router
-// //   const renderTemplate = () => {
-// //     switch (config.template) {
-// //       case "classic": return <ClassicTemplate />;
-// //       case "modern": return <ModernTemplate />;
-// //       case "minimal": return <MinimalTemplate />;
-// //       default: return <ModernTemplate />;
-// //     }
-// //   };
-// //   return (
-// //     <div className="flex-1 flex flex-col min-h-screen overflow-x-hidden animate-in fade-in duration-500">
-// //       <main className="flex-1 space-y-8 w-full max-w-7xl mx-auto">
-// //         {/* <ReportPreview /> */}
-// //         {renderTemplate()}
-// //       </main>
-// //     </div>
-// //   )
-// // }
-
-// // "use client";
-
-// // import { useEffect, useState } from "react";
-// // import { 
-// //   ArrowLeft, Printer, CheckCircle2, Settings2, 
-// //   Download, Send, ZoomIn, ZoomOut, Maximize, FileText
-// // } from "lucide-react";
-// // import { useReportStore } from "@/store/useReportStore";
-// // import { toast } from "@/lib/toast";
-
-// // import { Button } from "@/components/ui/Button";
-// // import { ReportPreview } from "@/features/reports/components/ReportPreview";
-// // import { ReportSettingsDrawer } from "@/features/reports/components/ReportSettingsDrawer";
-
-// // export default function DocumentEditorPage({ params }: { params: { patientId: string } }) {
-// //   const { patient, setPatient, status, setStatus, resetReport } = useReportStore();
-  
-// //   // New Studio States
-// //   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-// //   const [zoom, setZoom] = useState(1); // 1 = 100%
-
-// //   useEffect(() => {
-// //     setPatient({
-// //       id: params.patientId || "PT-10024",
-// //       name: "Rahul Sharma",
-// //       age: 42,
-// //       gender: "M",
-// //       phone: "9876543210",
-// //       refDoctor: "Dr. A.K. Gupta",
-// //       registeredAt: "15 Oct 2026",
-// //       barcode: (params.patientId || "10024").replace("PT-", "10024883")
-// //     });
-// //     return () => resetReport();
-// //   }, [params.patientId, setPatient, resetReport]);
-
-// //   const handleApprove = () => {
-// //     setStatus("Approved");
-// //     toast.success("Report Approved", "The report is digitally signed and ready to print.");
-// //   };
-
-// //   if (!patient) return null;
-
-// //   return (
-// //     <div className="app-wrapper flex flex-col h-screen w-full bg-slate-50 overflow-hidden font-sans relative">
-      
-// //       {/* 🚀 THE PRINT MAGIC CSS (Kept strictly intact) */}
-// //       <style jsx global>{`
-// //         @media print {
-// //           @page { size: A4 portrait; margin: 0; }
-// //           body, html { background: #ffffff !important; margin: 0 !important; padding: 0 !important; height: auto !important; }
-// //           .no-print { display: none !important; }
-// //           .app-wrapper { height: auto !important; display: block !important; background: transparent !important; }
-// //           .print-paper-container { padding: 0 !important; margin: 0 !important; display: block !important; overflow: visible !important; transform: scale(1) !important; }
-// //           .print-paper-document {
-// //             width: 210mm !important; height: 297mm !important; max-height: 297mm !important;
-// //             box-shadow: none !important; border: none !important; margin: 0 !important; padding: 0 !important; 
-// //             page-break-after: avoid !important; page-break-inside: avoid !important; overflow: hidden !important;
-// //           }
-// //           * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-// //           input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-// //           input[type="number"] { -moz-appearance: textfield; }
-// //         }
-// //       `}</style>
-
-// //       {/* ================= TOP NAVIGATION BAR ================= */}
-// //       <header className="bg-white/80 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 py-3 flex items-center justify-between shrink-0 z-30 no-print">
-// //         <div className="flex items-center gap-4">
-// //           <button onClick={() => window.history.back()} className="p-2 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-all outline-none active:scale-95">
-// //             <ArrowLeft size={20} strokeWidth={2.5} />
-// //           </button>
-// //           <div className="border-l border-slate-200 pl-4 flex items-center gap-3">
-// //             <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center border border-teal-100/50">
-// //               <FileText size={18} strokeWidth={2.5} />
-// //             </div>
-// //             <div>
-// //               <div className="flex items-center gap-2">
-// //                 <h1 className="text-sm font-black text-slate-900 tracking-tight">{patient.name}</h1>
-// //                 <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-widest border ${status === "Approved" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>
-// //                   {status}
-// //                 </span>
-// //               </div>
-// //               <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-// //                 {patient.id} • {patient.age}Y/{patient.gender} • Ref: {patient.refDoctor}
-// //               </p>
-// //             </div>
-// //           </div>
-// //         </div>
-
-// //         <div className="flex items-center gap-2">
-// //           <Button variant="secondary" size="sm" onClick={() => setIsSettingsOpen(true)} icon={<Settings2 size={14} />}>
-// //             <span className="hidden md:inline">Design</span>
-// //           </Button>
-// //           <Button onClick={handleApprove} disabled={status === "Approved"} size="sm" icon={<CheckCircle2 size={16} strokeWidth={2.5} />}>
-// //             {status === "Approved" ? "Approved" : "Approve"}
-// //           </Button>
-// //         </div>
-// //       </header>
-
-// //       {/* ================= THE TACTILE WORKSPACE ================= */}
-// //       {/* The background uses a subtle grid pattern to feel like a design studio */}
-// //       <div className="flex-1 relative overflow-hidden flex flex-col bg-[#F8FAFC] bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:24px_24px]">
-        
-// //         {/* Zoom Controls (Top Right) */}
-// //         <div className="absolute top-6 right-8 z-20 no-print flex items-center bg-white/90 backdrop-blur border border-slate-200/80 shadow-sm rounded-xl p-1 animate-in fade-in slide-in-from-top-4">
-// //           <button onClick={() => setZoom(Math.max(0.5, zoom - 0.1))} className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors outline-none" title="Zoom Out">
-// //             <ZoomOut size={16} strokeWidth={2.5} />
-// //           </button>
-// //           <div className="px-3 text-xs font-black font-mono text-slate-600 select-none w-14 text-center">
-// //             {Math.round(zoom * 100)}%
-// //           </div>
-// //           <button onClick={() => setZoom(Math.min(1.5, zoom + 0.1))} className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors outline-none" title="Zoom In">
-// //             <ZoomIn size={16} strokeWidth={2.5} />
-// //           </button>
-// //           <div className="w-px h-4 bg-slate-200 mx-1" />
-// //           <button onClick={() => setZoom(1)} className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors outline-none" title="Fit to Screen">
-// //             <Maximize size={16} strokeWidth={2.5} />
-// //           </button>
-// //         </div>
-
-// //         {/* The Scrollable Canvas Wrapper */}
-// //         <div className="print-paper-container flex-1 overflow-y-auto p-4 sm:p-12 flex justify-center items-start custom-scrollbar">
-// //           {/* Zoom Wrapper */}
-// //           <div 
-// //             className="transition-transform duration-200 ease-out origin-top pb-32" 
-// //             style={{ transform: `scale(${zoom})` }}
-// //           >
-// //             {/* Added ambient colored shadow for hyper-realistic paper depth */}
-// //             <div className="relative group/canvas">
-// //               <div className="absolute -inset-4 bg-teal-500/10 blur-2xl rounded-[3rem] opacity-0 group-hover/canvas:opacity-100 transition-opacity duration-700 pointer-events-none no-print"></div>
-// //               <ReportPreview />
-// //             </div>
-// //           </div>
-// //         </div>
-
-// //         {/* ================= THE FLOATING ACTION DOCK (macOS Style) ================= */}
-// //         <div className="absolute bottom-8 left-1/2 -translate-x-1/2 z-30 no-print animate-in fade-in slide-in-from-bottom-8">
-// //           <div className="flex items-center gap-1.5 p-1.5 bg-slate-900/90 backdrop-blur-xl border border-white/10 shadow-2xl shadow-slate-900/40 rounded-2xl">
-            
-// //             <button 
-// //               onClick={() => window.print()} 
-// //               className="flex items-center gap-2 px-5 py-2.5 rounded-xl hover:bg-white/10 text-slate-200 hover:text-white transition-all outline-none"
-// //             >
-// //               <Printer size={16} strokeWidth={2.5} />
-// //               <span className="text-xs font-bold tracking-wide">Print</span>
-// //             </button>
-
-// //             <button 
-// //               onClick={() => window.print()} // Print handles PDF generation native to browsers
-// //               className="flex items-center gap-2 px-5 py-2.5 rounded-xl hover:bg-white/10 text-slate-200 hover:text-white transition-all outline-none"
-// //             >
-// //               <Download size={16} strokeWidth={2.5} />
-// //               <span className="text-xs font-bold tracking-wide">PDF</span>
-// //             </button>
-            
-// //             <div className="w-px h-6 bg-white/10 mx-1" />
-
-// //             <button 
-// //               className="flex items-center gap-2 px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-900 rounded-xl transition-all shadow-[0_0_15px_rgba(16,185,129,0.3)] hover:shadow-[0_0_25px_rgba(16,185,129,0.5)] outline-none"
-// //             >
-// //               <Send size={16} strokeWidth={2.5} />
-// //               <span className="text-xs font-black tracking-wide">WhatsApp</span>
-// //             </button>
-
-// //           </div>
-// //         </div>
-
-// //       </div>
-
-// //       {isSettingsOpen && <ReportSettingsDrawer onClose={() => setIsSettingsOpen(false)} />}
-// //     </div>
-// //   );
-// // }
-// // "use client";
-
-// // import { useEffect, useState } from "react";
-// // import { ArrowLeft, Printer, CheckCircle2, Settings2, Download, Send } from "lucide-react";
-// // import { useReportStore } from "@/store/useReportStore";
-// // import { toast } from "@/lib/toast";
-
-// // import { Button } from "@/components/ui/Button";
-// // import { ReportPreview } from "@/features/reports/components/ReportPreview";
-// // import { ReportSettingsDrawer } from "@/features/reports/components/ReportSettingsDrawer";
-
-// // export default function DocumentEditorPage({ params }: { params: { patientId: string } }) {
-// //   const { patient, setPatient, status, setStatus, resetReport } = useReportStore();
-// //   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-
-// //   useEffect(() => {
-// //     setPatient({
-// //       id: params.patientId || "PT-10024",
-// //       name: "Rahul Sharma",
-// //       age: 42,
-// //       gender: "M",
-// //       phone: "9876543210",
-// //       refDoctor: "Dr. A.K. Gupta",
-// //       registeredAt: "15 Oct 2026",
-// //       barcode: (params.patientId || "10024").replace("PT-", "10024883")
-// //     });
-// //     return () => resetReport();
-// //   }, [params.patientId, setPatient, resetReport]);
-
-// //   const handleApprove = () => {
-// //     setStatus("Approved");
-// //     toast.success("Report Approved", "The report is digitally signed and ready to print.");
-// //   };
-
-// //   if (!patient) return null;
-
-// //   return (
-// //     // Added 'app-wrapper' class here for the print CSS to target
-// //     <div className="app-wrapper flex flex-col h-screen w-full bg-slate-200/50 overflow-hidden font-sans relative">
-      
-// //       {/* 🚀 THE BULLETPROOF PRINT CSS */}
-// //       <style jsx global>{`
-// //         @media print {
-// //           @page { 
-// //             size: A4 portrait; 
-// //             margin: 0; /* Let the document handle its own padding */
-// //           }
-          
-// //           /* 1. Reset entire body so it doesn't force a 2nd page */
-// //           body, html { 
-// //             background: #ffffff !important; 
-// //             margin: 0 !important; 
-// //             padding: 0 !important; 
-// //             height: auto !important;
-// //           }
-          
-// //           /* 2. Hide ALL surrounding UI (Headers, sidebars, buttons) */
-// //           .no-print { display: none !important; }
-          
-// //           /* 3. Strip the flexbox and 100vh height from the wrappers */
-// //           .app-wrapper {
-// //             height: auto !important;
-// //             display: block !important;
-// //             background: transparent !important;
-// //           }
-
-// //           .print-paper-container { 
-// //             padding: 0 !important; 
-// //             margin: 0 !important; 
-// //             display: block !important;
-// //             overflow: visible !important; 
-// //           }
-          
-// //           /* 4. Strictly lock the A4 dimensions to kill the ghost page */
-// //           .print-paper-document {
-// //             width: 210mm !important; 
-// //             height: 297mm !important; /* Exact A4 height */
-// //             max-height: 297mm !important;
-// //             box-shadow: none !important; 
-// //             border: none !important; 
-// //             margin: 0 !important; 
-// //             padding: 0 !important; 
-// //             page-break-after: avoid !important;
-// //             page-break-inside: avoid !important;
-// //             overflow: hidden !important; /* Hides any 1px spillover */
-// //           }
-
-// //           /* 5. Force precise colors (Teal, backgrounds, badges) */
-// //           * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-
-// //           /* 6. Clean up native browser input rendering */
-// //           input[type="number"]::-webkit-outer-spin-button,
-// //           input[type="number"]::-webkit-inner-spin-button {
-// //             -webkit-appearance: none;
-// //             margin: 0;
-// //           }
-// //           input[type="number"] { -moz-appearance: textfield; }
-// //         }
-// //       `}</style>
-
-// //       {/* ================= TOP NAVIGATION BAR ================= */}
-// //       <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between shrink-0 z-30 shadow-sm no-print">
-// //         <div className="flex items-center gap-4">
-// //           <button onClick={() => window.history.back()} className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors outline-none">
-// //             <ArrowLeft size={20} strokeWidth={2.5} />
-// //           </button>
-// //           <div className="border-l border-slate-200 pl-4">
-// //             <div className="flex items-center gap-2">
-// //               <h1 className="text-sm font-black text-slate-900 tracking-tight">{patient.name}</h1>
-// //               <span className={`px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-widest border ${status === "Approved" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>
-// //                 {status}
-// //               </span>
-// //             </div>
-// //             <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-// //               {patient.id} • {patient.age}Y/{patient.gender} • Ref: {patient.refDoctor}
-// //             </p>
-// //           </div>
-// //         </div>
-
-// //         <div className="flex items-center gap-2">
-// //           <Button variant="secondary" size="sm" onClick={() => setIsSettingsOpen(true)} icon={<Settings2 size={14} />}>
-// //             <span className="hidden md:inline">Design</span>
-// //           </Button>
-// //           <Button onClick={handleApprove} disabled={status === "Approved"} size="sm" icon={<CheckCircle2 size={16} strokeWidth={2.5} />}>
-// //             {status === "Approved" ? "Approved" : "Approve"}
-// //           </Button>
-// //         </div>
-// //       </header>
-
-// //       {/* ================= THE CENTERED WORKSPACE ================= */}
-// //       <div className="flex-1 relative overflow-hidden flex flex-col">
-        
-// //         {/* Floating Quick Actions */}
-// //         <div className="absolute top-6 right-8 flex items-center gap-2 z-20 no-print">
-// //           <button onClick={() => window.print()} className="p-3 bg-white text-slate-700 rounded-2xl shadow-lg border border-slate-200 hover:text-teal-600 hover:scale-105 active:scale-95 transition-all outline-none" title="Print to PDF">
-// //             <Printer size={18} strokeWidth={2.5} />
-// //           </button>
-// //           <button className="p-3 bg-emerald-600 text-white rounded-2xl shadow-lg shadow-emerald-600/20 hover:bg-emerald-700 hover:scale-105 active:scale-95 transition-all outline-none" title="Send WhatsApp">
-// //             <Send size={18} strokeWidth={2.5} />
-// //           </button>
-// //         </div>
-
-// //         {/* The Scrollable A4 Canvas Wrapper */}
-// //         <div className="print-paper-container flex-1 overflow-y-auto p-4 sm:p-10 flex justify-center items-start custom-scrollbar">
-// //           <ReportPreview />
-// //         </div>
-// //       </div>
-
-// //       {isSettingsOpen && <ReportSettingsDrawer onClose={() => setIsSettingsOpen(false)} />}
-// //     </div>
-// //   );
-// // }
-// // "use client";
-
-// // import { useEffect, useState } from "react";
-// // import { ArrowLeft, Printer, CheckCircle2, Settings2 } from "lucide-react";
-// // import { useReportStore } from "@/store/useReportStore";
-// // import { toast } from "@/lib/toast";
-// // import { Button } from "@/components/ui/Button";
-
-// // // The 3 Core Architectural Pieces
-// // import { ReportLayout } from "@/components/layouts/ReportLayout";
-// // import { ReportForm } from "@/features/reports/components/ReportForm";
-// // import { ReportPreview } from "@/features/reports/components/ReportPreview";
-// // import { ReportSettingsDrawer } from "@/features/reports/components/ReportSettingsDrawer";
-
-// // export default function ReportBuilderPage({ params }: { params: { patientId: string } }) {
-// //   const { patient, setPatient, status, setStatus, resetReport } = useReportStore();
-// //   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-
-// //   // 1. Initial Fetch & Setup
-// //   useEffect(() => {
-// //     // Simulated API Fetch
-// //     const fetchedPatient = {
-// //       id: params.patientId || "PT-10024",
-// //       name: "Rahul Sharma",
-// //       age: 42,
-// //       gender: "M" as const,
-// //       phone: "9876543210",
-// //       refDoctor: "Dr. A.K. Gupta",
-// //       registeredAt: "15 Oct 2026, 10:30 AM",
-// //       barcode: (params.patientId || "10024").replace("PT-", "10024883")
-// //     };
-    
-// //     setPatient(fetchedPatient);
-
-// //     // Cleanup memory when leaving page
-// //     return () => resetReport();
-// //   }, [params.patientId, setPatient, resetReport]);
-
-// //   // 2. Action Handlers
-// //   const handleWhatsApp = () => {
-// //     if (!patient) return;
-// //     const formattedPhone = patient.phone.startsWith("91") ? patient.phone : `91${patient.phone}`;
-// //     const message = encodeURIComponent(`Hello ${patient.name},\n\nYour diagnostic report is ready.\n\nThank you.`);
-// //     window.open(`https://wa.me/${formattedPhone}?text=${message}`, "_blank");
-// //   };
-
-// //   const handleApprove = () => {
-// //     setStatus("Approved");
-// //     toast.success("Report Approved", "The report has been digitally signed and is ready for dispatch.");
-// //   };
-
-// //   if (!patient) return null; // Or a loading spinner
-
-// //   // 3. Render Header Component
-// //   const renderHeader = () => (
-// //     <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between shadow-sm">
-// //       <div className="flex items-center gap-4">
-// //         <button onClick={() => window.history.back()} className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors outline-none">
-// //           <ArrowLeft size={20} strokeWidth={2.5} />
-// //         </button>
-// //         <div className="hidden sm:block border-l border-slate-200 pl-4">
-// //           <div className="flex items-center gap-2">
-// //             <h1 className="text-sm font-black text-slate-900 tracking-tight">{patient.name}</h1>
-// //             <span className={`px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-widest border ${status === "Approved" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>
-// //               {status}
-// //             </span>
-// //           </div>
-// //           <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-// //             {patient.id} • {patient.age}Y/{patient.gender} • Ref: {patient.refDoctor}
-// //           </p>
-// //         </div>
-// //       </div>
-
-// //       <div className="flex items-center gap-2">
-// //         <Button variant="secondary" size="sm" onClick={() => setIsSettingsOpen(true)} icon={<Settings2 size={14} />}>
-// //           <span className="hidden md:inline">Design</span>
-// //         </Button>
-// //         <Button 
-// //           onClick={handleApprove}
-// //           disabled={status === "Approved"}
-// //           size="sm"
-// //           icon={<CheckCircle2 size={16} strokeWidth={2.5} />}
-// //         >
-// //           {status === "Approved" ? "Approved" : "Approve"}
-// //         </Button>
-// //       </div>
-// //     </div>
-// //   );
-
-// //   // 4. The Grand Assembly
-// //   return (
-// //     <>
-// //       <ReportLayout 
-// //         header={renderHeader()}
-// //         formPane={<ReportForm />}
-// //         previewPane={<ReportPreview />}
-// //         onWhatsApp={handleWhatsApp}
-// //       />
-      
-// //       {/* 5. Customization Engine Drawer */}
-// //       {isSettingsOpen && (
-// //         <ReportSettingsDrawer onClose={() => setIsSettingsOpen(false)} />
-// //       )}
-// //     </>
-// //   );
-// // }

@@ -1,0 +1,50 @@
+{
+  "direction": "ltr",
+  "buttonLabel": "Butuh Bantuan?",
+  "agentName": "Agen Alur Kerja Laboratorium",
+  "status": "Siap",
+  "subtitle": "Panduan lokal untuk operasional laboratorium",
+  "languageLabel": "Bahasa",
+  "translationDraftLabel": "Draf",
+  "closeLabel": "Tutup",
+  "languageLoadError": "Bahasa ini tidak dapat dimuat. Silakan coba lagi atau pilih bahasa Inggris.",
+  "privacyNotice": "Tanpa data pasien. Hanya panduan alur kerja.",
+  "welcome": "Tanyakan tentang alur kerja laboratorium. Panduan ini tidak mengakses rekaman atau membuat perubahan.",
+  "suggestedQuestionsLabel": "Pertanyaan yang disarankan",
+  "inputLabel": "Tanyakan kepada Agen Alur Kerja Laboratorium",
+  "placeholder": "Ketik pertanyaan alur kerja laboratorium...",
+  "sendLabel": "Kirim",
+  "footerNote": "Bukan model generatif atau alat keputusan klinis.",
+  "questions": {
+    "intake": "Bagaimana cara mendaftar dan melacak spesimen?",
+    "report": "Apa yang harus saya verifikasi sebelum merilis laporan?",
+    "analytics": "Di mana saya dapat melihat kinerja laboratorium?",
+    "billing": "Bagaimana cara mencatat pembayaran?",
+    "settings": "Bagaimana cara memperbarui pengaturan laboratorium?"
+  },
+  "replies": {
+    "clinical": "Saya tidak dapat menginterpretasikan hasil klinis, mendiagnosis, atau merekomendasikan pengobatan. Mintalah dokter atau patologi yang berwenang meninjau hasil tervalidasi dalam konteks pasien yang tepat. Panduan ini tidak mengakses rekam pasien.",
+    "fallback": "Saya dapat memandu Anda melalui penerimaan spesimen, alur kerja laporan, analitik laboratorium, penagihan, dan pengaturan. Saya tidak mengakses rekam pasien atau membuat perubahan. Pilih pertanyaan yang disarankan atau tanyakan tentang alur kerja.",
+    "intake": "Gunakan Penerimaan Pasien untuk mendaftar pemeriksaan yang diminta, mencatat pengambilan dan kondisi spesimen, lalu melacak spesimen melalui alur kerja laboratorium. Verifikasi pengenal terhadap dokumen sumber di LIMS Anda; jangan masukkan detail pasien di sini.",
+    "report": "Sebelum rilis, ikuti proses verifikasi dan pengendalian mutu yang disetujui laboratorium Anda serta cocokkan rekaman dengan data sumber tervalidasi. Panduan ini tidak dapat melihat atau menilai hasil. Untuk laporan yang sudah dirilis, gunakan alur koreksi atau amandemen yang berwenang dan diaudit, bukan menimpa rekaman.",
+    "analytics": "Analitik Laboratorium menampilkan ringkasan gabungan beban kerja, pengiriman laporan, pengambilan, dan waktu pengerjaan. Gunakan kontrol periode untuk membandingkan aktivitas, lalu unduh CSV atau cetak ringkasan. Panduan ini tidak membaca rekam pasien secara individual.",
+    "billing": "Buka Penagihan untuk meninjau aktivitas keuangan dan saldo. Catat pembayaran hanya setelah mengonfirmasi jumlah dan referensi pembayaran, serta ikuti kebijakan laboratorium untuk pengembalian dana atau koreksi.",
+    "settings": "Gunakan Pengaturan untuk mengelola profil laboratorium, katalog pemeriksaan, dan opsi ruang kerja yang tersedia bagi peran Anda. Konfirmasikan perubahan katalog kepada peninjau berwenang laboratorium sebelum digunakan pada pekerjaan aktif."
+  },
+  "actions": {
+    "intake": "Buka Penerimaan Pasien",
+    "report": "Buka Riwayat",
+    "analytics": "Buka Analitik Laboratorium",
+    "billing": "Buka Penagihan",
+    "settings": "Buka Pengaturan"
+  },
+  "keywords": {
+    "fallback": [],
+    "clinical": ["interpretasikan", "diagnosis", "gejala", "pengobatan", "obat", "hasil pasien", "hasil pemeriksaan", "nilai laboratorium", "apakah ini normal", "apa artinya", "hasil tinggi", "hasil rendah", "hasil abnormal", "hasil kritis"],
+    "intake": ["penerimaan", "daftar", "spesimen", "sampel", "pengambilan", "ambil"],
+    "report": ["laporan", "verifikasi", "rilis", "amandemen", "edit", "pengendalian mutu", "QC"],
+    "analytics": ["analitik", "dasbor", "kinerja", "waktu pengerjaan", "TAT", "beban kerja", "metrik"],
+    "billing": ["penagihan", "pembayaran", "faktur", "saldo", "jatuh tempo", "penagihan"],
+    "settings": ["pengaturan", "konfigurasi", "katalog", "pemeriksaan", "tim", "staf", "profil"]
+  }
+}

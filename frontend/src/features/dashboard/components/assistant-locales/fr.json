@@ -1,0 +1,50 @@
+{
+  "direction": "ltr",
+  "buttonLabel": "Besoin d’aide ?",
+  "agentName": "Agent de flux de travail du laboratoire",
+  "status": "Prêt",
+  "subtitle": "Conseils locaux pour les opérations de laboratoire",
+  "languageLabel": "Langue",
+  "translationDraftLabel": "Brouillon",
+  "closeLabel": "Fermer",
+  "languageLoadError": "Cette langue n’a pas pu être chargée. Réessayez ou choisissez l’anglais.",
+  "privacyNotice": "Aucune donnée de patient. Conseils sur le flux de travail uniquement.",
+  "welcome": "Posez une question sur un flux de travail de laboratoire. Ce guide n’accède pas aux dossiers et n’effectue aucun changement.",
+  "suggestedQuestionsLabel": "Questions suggérées",
+  "inputLabel": "Demander à l’Agent de flux de travail du laboratoire",
+  "placeholder": "Saisissez une question sur le flux de travail du laboratoire...",
+  "sendLabel": "Envoyer",
+  "footerNote": "Ce n’est ni un modèle génératif ni un outil de décision clinique.",
+  "questions": {
+    "intake": "Comment enregistrer et suivre un prélèvement ?",
+    "report": "Que dois-je vérifier avant de publier un compte rendu ?",
+    "analytics": "Où puis-je consulter les performances du laboratoire ?",
+    "billing": "Comment enregistrer un paiement ?",
+    "settings": "Comment mettre à jour les paramètres du laboratoire ?"
+  },
+  "replies": {
+    "clinical": "Je ne peux pas interpréter les résultats cliniques, poser un diagnostic ni recommander un traitement. Faites examiner les résultats validés par un clinicien ou un pathologiste autorisé, dans le contexte approprié du patient. Ce guide n’accède pas aux dossiers des patients.",
+    "fallback": "Je peux vous guider sur la réception des prélèvements, le flux des comptes rendus, les analyses du laboratoire, la facturation et les paramètres. Je n’accède pas aux dossiers des patients et n’effectue aucun changement. Choisissez une question suggérée ou demandez des informations sur un flux de travail.",
+    "intake": "Utilisez Entrées patients pour enregistrer les examens demandés, noter le prélèvement et son état, puis suivre le prélèvement dans le flux de travail du laboratoire. Vérifiez les identifiants avec les documents sources de votre LIMS ; ne saisissez pas ici les données du patient.",
+    "report": "Avant publication, suivez le processus approuvé de vérification et de contrôle qualité de votre laboratoire et confirmez le dossier avec des données sources validées. Ce guide ne peut pas afficher ni évaluer les résultats. Pour un compte rendu publié, utilisez le flux autorisé et audité de correction ou de modification plutôt que d’écraser le dossier.",
+    "analytics": "Analyses du laboratoire affiche la charge globale, la livraison des comptes rendus, les prélèvements et les synthèses des délais d’exécution. Utilisez les commandes de période pour comparer l’activité, puis téléchargez un CSV ou imprimez la synthèse. Ce guide ne lit pas les dossiers individuels des patients.",
+    "billing": "Ouvrez Facturation pour consulter l’activité financière et les soldes. Enregistrez un paiement uniquement après avoir confirmé le montant et la référence du paiement, et suivez la politique de votre laboratoire pour les remboursements ou corrections.",
+    "settings": "Utilisez Paramètres pour gérer le profil du laboratoire, le catalogue d’examens et les options d’espace de travail disponibles pour votre rôle. Faites confirmer les modifications du catalogue par le réviseur autorisé du laboratoire avant de les utiliser dans le travail réel."
+  },
+  "actions": {
+    "intake": "Ouvrir Entrées patients",
+    "report": "Ouvrir l’historique",
+    "analytics": "Ouvrir Analyses du laboratoire",
+    "billing": "Ouvrir Facturation",
+    "settings": "Ouvrir Paramètres"
+  },
+  "keywords": {
+    "clinical": ["interpréter", "diagnos", "symptôme", "traiter", "médicament", "résultat du patient", "résultat d’examen", "valeur de laboratoire", "c’est normal", "que signifie", "résultat élevé", "résultat faible", "résultat anormal", "résultat critique"],
+    "intake": ["accueil", "enregistrer", "prélèvement", "échantillon", "collecte", "collecter"],
+    "report": ["compte rendu", "vérifier", "publier", "modifier", "éditer", "contrôle qualité", "qc"],
+    "analytics": ["analyses", "tableau de bord", "performances", "délai d’exécution", "tat", "charge de travail", "métriques"],
+    "billing": ["facturation", "paiement", "facture", "solde", "dû", "encaissement"],
+    "settings": ["paramètres", "configurer", "catalogue", "examen", "équipe", "personnel", "profil"],
+    "fallback": []
+  }
+}

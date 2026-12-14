@@ -1,0 +1,50 @@
+{
+  "direction": "ltr",
+  "buttonLabel": "Behöver du hjälp?",
+  "agentName": "Agent för laboratoriearbetsflöde",
+  "status": "Redo",
+  "subtitle": "Lokal vägledning för laboratoriearbete",
+  "languageLabel": "Språk",
+  "translationDraftLabel": "Utkast",
+  "closeLabel": "Stäng",
+  "languageLoadError": "Det gick inte att läsa in det här språket. Försök igen eller välj engelska.",
+  "privacyNotice": "Inga patientuppgifter. Endast vägledning för arbetsflödet.",
+  "welcome": "Fråga om ett laboratoriearbetsflöde. Den här guiden får inte åtkomst till journaler eller gör ändringar.",
+  "suggestedQuestionsLabel": "Förslag på frågor",
+  "inputLabel": "Fråga agenten för laboratoriearbetsflöde",
+  "placeholder": "Skriv en fråga om laboratoriearbetsflödet...",
+  "sendLabel": "Skicka",
+  "footerNote": "Inte en generativ modell eller ett verktyg för kliniska beslut.",
+  "questions": {
+    "intake": "Hur registrerar och spårar jag ett prov?",
+    "report": "Vad bör jag kontrollera innan jag frigör en rapport?",
+    "analytics": "Var kan jag se laboratoriets prestation?",
+    "billing": "Hur registrerar jag en betalning?",
+    "settings": "Hur uppdaterar jag laboratoriets inställningar?"
+  },
+  "replies": {
+    "clinical": "Jag kan inte tolka kliniska resultat, ställa diagnos eller rekommendera behandling. Be en behörig läkare eller patolog granska validerade resultat i rätt patientkontext. Den här guiden får inte åtkomst till patientjournaler.",
+    "fallback": "Jag kan vägleda dig genom provmottagning, rapportarbetsflöde, laboratorieanalys, fakturering och inställningar. Jag får inte åtkomst till patientjournaler eller gör ändringar. Välj en föreslagen fråga eller fråga om ett arbetsflöde.",
+    "intake": "Använd Patientintag för att registrera begärda tester, registrera provtagning och provets tillstånd och sedan spåra provet genom laboratoriets arbetsflöde. Kontrollera identifierare mot källdokument i ditt LIMS; ange inte patientuppgifter här.",
+    "report": "Följ laboratoriets godkända verifierings- och kvalitetskontrollprocess före frigivning och kontrollera posten mot validerad källdata. Den här guiden kan inte visa eller bedöma resultat. För en frigiven rapport använder du laboratoriets behöriga, granskningsbara korrigerings- eller ändringsflöde i stället för att skriva över posten.",
+    "analytics": "Laboratorieanalys visar sammanställd belastning, rapportleverans, provtagning och svarstidssammanfattningar. Använd periodkontrollerna för att jämföra aktivitet och ladda sedan ned en CSV eller skriv ut sammanfattningen. Den här guiden läser inte enskilda patientjournaler.",
+    "billing": "Öppna Fakturering för att granska ekonomisk aktivitet och saldon. Registrera endast en betalning efter att belopp och betalningsreferens har bekräftats, och följ laboratoriets rutiner för återbetalningar eller korrigeringar.",
+    "settings": "Använd Inställningar för att hantera laboratoriets profil, testkatalog och de arbetsytealternativ som är tillgängliga för din roll. Låt laboratoriets behöriga granskare godkänna katalogändringar innan de används i löpande arbete."
+  },
+  "actions": {
+    "intake": "Öppna Patientintag",
+    "report": "Öppna Historik",
+    "analytics": "Öppna Laboratorieanalys",
+    "billing": "Öppna Fakturering",
+    "settings": "Öppna Inställningar"
+  },
+  "keywords": {
+    "fallback": [],
+    "clinical": ["tolka", "diagnos", "symtom", "behandla", "läkemedel", "patientresultat", "testresultat", "laboratorievärde", "är detta normalt", "vad betyder", "högt resultat", "lågt resultat", "avvikande resultat", "kritiskt resultat"],
+    "intake": ["intag", "registrera", "prov", "provtagning", "insamling", "samla in"],
+    "report": ["rapport", "verifiera", "frigivning", "ändra", "redigera", "kvalitetskontroll", "QC"],
+    "analytics": ["analys", "instrumentpanel", "prestation", "svarstid", "TAT", "arbetsbelastning", "mått"],
+    "billing": ["fakturering", "betalning", "faktura", "saldo", "förfallet", "inbetalning"],
+    "settings": ["inställningar", "konfigurera", "katalog", "test", "team", "personal", "profil"]
+  }
+}

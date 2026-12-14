@@ -1,30 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useCallback, useEffect, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { 
-  Building2, ArrowRight, Loader2, HeartPulse, 
+  Building2, ArrowRight, HeartPulse,
   Mail, Smartphone, MapPin, Map, Building, CheckCircle2,
-  ShieldCheck, AlertCircle, Lock, ChevronDown, Globe, LocateFixed, Navigation
+  AlertCircle, Lock, ChevronDown, Globe, LocateFixed, Navigation
 } from "lucide-react";
 
 import { labService } from "@/features/labs/api/lab.service";
-import { authService } from "@/features/auth/api/auth.service";
+import { isAxiosError } from "axios";
 import { useAuthStore } from "@/store/useAuthStore";
 import { AuthGuard } from "@/features/auth/components/AuthGuard";
+import { LegalPoliciesModal, type LegalDocumentId } from "@/features/auth/components/LegalPoliciesModal";
 import { createLabSchema, CreateLabFormValues } from "@/features/labs/schemas/lab.schema";
+import { PhoneCountrySelector } from "@/features/auth/components/PhoneCountrySelector";
+import {
+  defaultPhoneCountry,
+  getPhoneCountry,
+  parseNationalPhoneNumber,
+  type PhoneCountryOption,
+} from "@/lib/phone";
 import { toast } from "@/lib/toast";
-
-// Market-ready country codes for the Phone Dropdown
-const countryCodes = [
-  { code: '+91', flag: '🇮🇳', name: 'India', regex: /^[6-9]\d{9}$/, placeholder: '98765 43210' },
-  { code: '+1', flag: '🇺🇸', name: 'United States', regex: /^[2-9]\d{9}$/, placeholder: '202 555 0123' },
-  { code: '+44', flag: '🇬🇧', name: 'United Kingdom', regex: /^7\d{9}$/, placeholder: '7911 123456' },
-  { code: '+61', flag: '🇦🇺', name: 'Australia', regex: /^4\d{8}$/, placeholder: '412 345 678' },
-  { code: '+971', flag: '🇦🇪', name: 'UAE', regex: /^5\d{8}$/, placeholder: '50 123 4567' },
-];
 
 const SUPPORTED_COUNTRIES = ["India", "United States", "United Kingdom", "Australia", "UAE"];
 
@@ -35,16 +34,40 @@ const DISPOSABLE_EMAIL_DOMAINS = [
 
 const FAKE_PHONE_PATTERNS = ["0000000000", "1234567890", "9999999999", "8888888888"];
 
+interface PostalApiResult {
+  Status: string;
+  PostOffice?: { Name: string; State: string; District: string }[];
+}
+
+const parseApiError = (error: unknown, fallback: string) => {
+  if (!isAxiosError(error)) return fallback;
+  const data = error.response?.data as { detail?: unknown } | undefined;
+  const detail = data?.detail;
+  if (typeof detail === "string") return detail;
+  if (
+    Array.isArray(detail) &&
+    detail.length > 0 &&
+    typeof detail[0] === "object" &&
+    detail[0] !== null &&
+    "msg" in detail[0] &&
+    typeof detail[0].msg === "string"
+  ) {
+    return detail[0].msg;
+  }
+  return fallback;
+};
+
 export default function OnboardingPage() {
   const router = useRouter();
-  const { setActiveLab } = useAuthStore();
+  const { setActiveLab, updateUser } = useAuthStore();
   // const setAuth = useAuthStore((state) => state.setAuth);
   const [apiError, setApiError] = useState<string | null>(null);
 
   // Phone Dropdown State
-  const [isPhoneOpen, setIsPhoneOpen] = useState(false);
-  const [selectedPhoneCountry, setSelectedPhoneCountry] = useState(countryCodes[0]);
-  const phoneDropdownRef = useRef<HTMLDivElement>(null);
+  const [phoneCountrySelection, setPhoneCountrySelection] = useState<{
+    addressCountry: string;
+    phoneCountry: PhoneCountryOption;
+  } | null>(null);
 
   // Smart Location & GPS State
   const [isFetchingLocation, setIsFetchingLocation] = useState(false);
@@ -56,14 +79,15 @@ export default function OnboardingPage() {
   const [selectedLocality, setSelectedLocality] = useState("");
   const [buildingInput, setBuildingInput] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [legalDocument, setLegalDocument] = useState<LegalDocumentId | null>(null);
 
   const {
     register,
     handleSubmit,
+    control,
     setValue,
     clearErrors,
     setError,
-    watch,
     formState: { errors, isSubmitting },
   } = useForm<CreateLabFormValues>({
     resolver: zodResolver(createLabSchema),
@@ -74,15 +98,20 @@ export default function OnboardingPage() {
     }
   });
 
-  const selectedCountry = watch("address.country");
+  const selectedCountry = useWatch({ control, name: "address.country" }) ?? "India";
   const isIndia = selectedCountry === "India";
+  const selectedPhoneCountry =
+    phoneCountrySelection?.addressCountry === selectedCountry
+      ? phoneCountrySelection.phoneCountry
+      : getPhoneCountry(selectedCountry) ?? defaultPhoneCountry;
 
-  // Sync Phone Country & Reset Location Locks when Country changes
-  useEffect(() => {
-    const matchedPhone = countryCodes.find(c => c.name === selectedCountry);
-    if (matchedPhone) setSelectedPhoneCountry(matchedPhone);
-    resetLocationLocks();
-  }, [selectedCountry, setValue]);
+  const resetLocationLocks = useCallback(() => {
+    setLocationSuccess(false);
+    setVerifiedLocalities([]);
+    setSelectedLocality("");
+    setValue("address.state", "");
+    setValue("address.city", "");
+  }, [setValue]);
 
   // 🚀 FIX: Sync Custom Building Input with React Hook Form (So Zod Validation Passes)
   useEffect(() => {
@@ -93,44 +122,26 @@ export default function OnboardingPage() {
     setValue("address.street_1", assembledStreet, { shouldValidate: buildingInput.length > 0 });
   }, [buildingInput, selectedLocality, isIndia, locationSuccess, setValue]);
 
-  // Close phone dropdown when clicking outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (phoneDropdownRef.current && !phoneDropdownRef.current.contains(event.target as Node)) {
-        setIsPhoneOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  const resetLocationLocks = () => {
-    setLocationSuccess(false);
-    setVerifiedLocalities([]);
-    setSelectedLocality("");
-    setValue("address.state", "");
-    setValue("address.city", "");
-  };
-
   // ==========================================
   // 1. SMART PIN-CODE AUTO-FETCH (POSTAL API)
   // ==========================================
-  const resolvePinCode = async (pin: string) => {
-    if (!isIndia) return;
+  const resolvePinCode = async (pin: string, country = selectedCountry) => {
+    if (country !== "India") return;
 
     setIsFetchingLocation(true);
     setApiError(null);
     try {
       const res = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
-      const data = await res.json();
-      
-      if (data && data[0]?.Status === "Success" && data[0]?.PostOffice?.length > 0) {
-        const postOffices = data[0].PostOffice;
+      const data = (await res.json()) as PostalApiResult[];
+      const lookup = data[0];
+      const postOffices = lookup?.PostOffice;
+
+      if (lookup?.Status === "Success" && postOffices && postOffices.length > 0) {
         
         setValue("address.state", postOffices[0].State, { shouldValidate: true });
         setValue("address.city", postOffices[0].District, { shouldValidate: true });
         
-        const localities = postOffices.map((po: any) => po.Name);
+        const localities = postOffices.map((po) => po.Name);
         setVerifiedLocalities(localities);
         setSelectedLocality(localities.length === 1 ? localities[0] : ""); 
         
@@ -140,7 +151,7 @@ export default function OnboardingPage() {
         setError("address.postal_code", { type: "manual", message: "Invalid PIN code. Not found in Govt Registry." });
         resetLocationLocks();
       }
-    } catch (err) {
+    } catch {
       setError("address.postal_code", { type: "manual", message: "Postal lookup unavailable. Check network." });
       resetLocationLocks();
     } finally {
@@ -188,8 +199,10 @@ export default function OnboardingPage() {
             if (pin) {
               setValue("address.postal_code", pin, { shouldValidate: true });
               if (data.address.country_code === 'in') {
+                setPhoneCountrySelection(null);
+                resetLocationLocks();
                 setValue("address.country", "India", { shouldValidate: true });
-                await resolvePinCode(pin);
+                await resolvePinCode(pin, "India");
               } else {
                 setLocationSuccess(true); 
               }
@@ -197,13 +210,13 @@ export default function OnboardingPage() {
               setApiError("Could not detect Postal Code from your exact GPS location.");
             }
           }
-        } catch (err) {
+        } catch {
           setApiError("GPS resolution failed. Please enter PIN manually.");
         } finally {
           setIsGpsLocating(false);
         }
       },
-      (err) => {
+      () => {
         setIsGpsLocating(false);
         setApiError("GPS access denied. Please allow location permissions in your browser.");
       },
@@ -219,7 +232,9 @@ export default function OnboardingPage() {
 
     const rawPhone = data.contact_phone.replace(/\D/g, '');
     if (FAKE_PHONE_PATTERNS.includes(rawPhone)) return "Invalid or dummy phone number detected.";
-    if (!selectedPhoneCountry.regex.test(rawPhone)) return `Invalid ${selectedPhoneCountry.name} mobile format.`;
+    if (!parseNationalPhoneNumber(rawPhone, selectedPhoneCountry.country)) {
+      return `Enter a valid ${selectedPhoneCountry.name} mobile number.`;
+    }
 
     const emailDomain = data.support_email.split("@")[1]?.toLowerCase();
     if (emailDomain && DISPOSABLE_EMAIL_DOMAINS.includes(emailDomain)) {
@@ -243,7 +258,14 @@ export default function OnboardingPage() {
     }
 
     try {
-      const cleanPhone = `${selectedPhoneCountry.code}${data.contact_phone.replace(/\D/g, '')}`;
+      const cleanPhone = parseNationalPhoneNumber(
+        data.contact_phone.replace(/\D/g, ""),
+        selectedPhoneCountry.country,
+      );
+      if (!cleanPhone) {
+        setApiError(`Enter a valid ${selectedPhoneCountry.name} mobile number.`);
+        return;
+      }
       
       const payload = {
         ...data,
@@ -264,19 +286,19 @@ export default function OnboardingPage() {
       // const retoken =  await authService.refreshToken(); 
       // console.log(retoken);
       // setAuth(retoken.access_token, retoken.user.default_lab, retoken.user);
-      setActiveLab(newLab.name);
+      setActiveLab(newLab.id);
+      updateUser({ default_lab: newLab.name, default_lab_id: newLab.id });
 
       toast.success("Welcome! Go to settings and set your branding details.");
-      router.push("/dashboard"); 
+      router.push("/intakes");
       
-    } catch (error: any) {
-      setApiError(error.response?.data?.detail || "Failed to provision Labspace. Please try again.");
+    } catch (error: unknown) {
+      setApiError(parseApiError(error, "Failed to provision Labspace. Please try again."));
     }
   };
 
   // 🚀 Helper to catch Zod validation errors on submit
-  const onFormError = (errors: any) => {
-    console.log("Validation Errors:", errors);
+  const onFormError = () => {
     setApiError("Please fill in all required fields correctly.");
   };
 
@@ -289,9 +311,9 @@ export default function OnboardingPage() {
           <div className="mx-auto w-16 h-16 bg-gradient-to-tr from-teal-600 to-cyan-500 rounded-2xl flex items-center justify-center shadow-xl shadow-teal-500/20 mb-5">
             <HeartPulse className="text-white" size={32} />
           </div>
-          <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight">Provision Your Labspace</h2>
+          <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight">Set up your LabSpace</h2>
           <p className="mt-2 text-sm text-slate-500 font-medium max-w-sm mx-auto leading-relaxed">
-            Create your master clinical workspace to start processing patients and managing diagnostic reports.
+            Add your laboratory details to start managing patient intake and reports.
           </p>
         </div>
 
@@ -352,43 +374,23 @@ export default function OnboardingPage() {
                         <Smartphone className="h-5 w-5 text-slate-400" />
                       </div>
                       
-                      <div ref={phoneDropdownRef} className="relative flex h-full">
-                        <button
-                          type="button"
-                          onClick={() => setIsPhoneOpen(!isPhoneOpen)}
-                          className="flex items-center gap-1.5 h-full py-3.5 pl-1 pr-2 bg-transparent border-r border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors focus:outline-none"
-                        >
-                          <span>{selectedPhoneCountry.flag}</span>
-                          <span className="text-slate-600 text-xs">({selectedPhoneCountry.code})</span>
-                        </button>
-                        
-                        {isPhoneOpen && (
-                          <div className="absolute top-full left-0 mt-2 w-56 bg-white border border-slate-200 rounded-xl shadow-xl z-50 overflow-hidden py-1.5">
-                            <ul className="max-h-60 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-200">
-                              {countryCodes.map((c, i) => (
-                                <li key={i}>
-                                  <button
-                                    type="button"
-                                    onClick={() => { setSelectedPhoneCountry(c); setIsPhoneOpen(false); }}
-                                    className={`w-full flex items-center justify-between px-3.5 py-2.5 text-sm transition-colors ${
-                                      selectedPhoneCountry.code === c.code ? "bg-teal-50 text-teal-700 font-semibold" : "text-slate-600 hover:bg-teal-50"
-                                    }`}
-                                  >
-                                    <div className="flex items-center gap-2"><span>{c.flag}</span><span>{c.name}</span></div>
-                                    <span className="text-slate-400 text-xs font-mono">{c.code}</span>
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-                      </div>
+                      <PhoneCountrySelector
+                        value={selectedPhoneCountry}
+                        onChange={(phoneCountry) =>
+                          setPhoneCountrySelection({
+                            addressCountry: selectedCountry,
+                            phoneCountry,
+                          })
+                        }
+                      />
 
                       <input 
                         {...register("contact_phone")} 
                         type="tel" 
                         className="w-full pl-3 pr-4 py-3.5 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 outline-none" 
-                        placeholder={selectedPhoneCountry.placeholder} 
+                        inputMode="tel"
+                        autoComplete="tel-national"
+                        placeholder="National number"
                       />
                     </div>
                     {errors.contact_phone && <p className="text-red-500 text-xs mt-1.5 font-medium">{errors.contact_phone.message}</p>}
@@ -410,7 +412,7 @@ export default function OnboardingPage() {
                     disabled={isGpsLocating || isFetchingLocation}
                     className="text-[10px] bg-slate-900 hover:bg-slate-800 text-white font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all outline-none disabled:opacity-50 shadow-sm"
                   >
-                    {isGpsLocating ? <Loader2 size={12} className="animate-spin" /> : <LocateFixed size={12} />}
+                    {isGpsLocating ? <HeartPulse size={12} className="animate-pulse" aria-hidden="true" /> : <LocateFixed size={12} />}
                     {isGpsLocating ? "Locating..." : "Use Current Location"}
                   </button>
                 </div>
@@ -426,7 +428,12 @@ export default function OnboardingPage() {
                         <Globe size={18} />
                       </div>
                       <select 
-                        {...register("address.country")}
+                        {...register("address.country", {
+                          onChange: () => {
+                            setPhoneCountrySelection(null);
+                            resetLocationLocks();
+                          },
+                        })}
                         className="w-full py-3.5 pr-8 bg-transparent text-sm font-medium text-slate-900 outline-none cursor-pointer appearance-none truncate"
                       >
                         {SUPPORTED_COUNTRIES.map(country => (
@@ -444,7 +451,7 @@ export default function OnboardingPage() {
                     </label>
                     <div className={`relative flex items-center rounded-xl border ${errors.address?.postal_code ? 'border-red-300' : 'border-slate-200 focus-within:border-teal-500 focus-within:ring-teal-500/20'} ${locationSuccess ? 'bg-teal-50/40 border-teal-200 ring-2 ring-teal-500/20' : 'bg-white'} transition-all shadow-sm`}>
                       <div className="pl-4 pr-2 flex items-center pointer-events-none text-slate-400">
-                        {isFetchingLocation ? <Loader2 size={18} className="text-teal-600 animate-spin" /> : <MapPin size={18} className={locationSuccess ? "text-teal-600" : ""} />}
+                        {isFetchingLocation ? <HeartPulse size={18} className="text-teal-600 animate-pulse" aria-hidden="true" /> : <MapPin size={18} className={locationSuccess ? "text-teal-600" : ""} />}
                       </div>
                       <input 
                         {...register("address.postal_code", { onChange: handlePincodeChange })} 
@@ -539,19 +546,25 @@ export default function OnboardingPage() {
               <div className="pt-6 border-t border-slate-100">
                 
                 {/* Terms Checkbox */}
-                <div className="flex items-start gap-3 mb-6">
+                <div className="mb-2 flex items-start gap-3">
                   <div className="flex items-center h-5">
                     <input 
                       id="terms" 
                       type="checkbox" 
+                      aria-describedby="onboarding-legal-links"
                       checked={termsAccepted}
                       onChange={(e) => setTermsAccepted(e.target.checked)}
                       className="w-4 h-4 text-teal-600 border-slate-300 rounded focus:ring-teal-600 cursor-pointer" 
                     />
                   </div>
-                  <label htmlFor="terms" className="text-[11px] text-slate-500 leading-relaxed cursor-pointer select-none">
-                    I agree to the <a href="#" className="font-bold text-teal-600 hover:underline">Terms of Service</a>, <a href="#" className="font-bold text-teal-600 hover:underline">Privacy Policy</a>, and confirm that this facility complies with all regional Healthcare Data Protection laws (e.g., HIPAA, DISHA).
+                  <label htmlFor="terms" className="cursor-pointer select-none text-[11px] leading-relaxed text-slate-600">
+                    I agree to the Terms of Service and acknowledge the Privacy Notice and Health Data summary. Any required BAA or data-processing agreement must be signed separately.
                   </label>
+                </div>
+                <div id="onboarding-legal-links" className="mb-6 ml-7 flex flex-wrap gap-x-3 gap-y-1 text-xs font-bold">
+                  <button type="button" onClick={() => setLegalDocument("terms")} className="text-teal-700 hover:underline">Terms of Service</button>
+                  <button type="button" onClick={() => setLegalDocument("privacy")} className="text-teal-700 hover:underline">Privacy Notice</button>
+                  <button type="button" onClick={() => setLegalDocument("health-data")} className="text-teal-700 hover:underline">Health Data / BAA</button>
                 </div>
 
                 <button
@@ -560,7 +573,7 @@ export default function OnboardingPage() {
                   className="w-full flex justify-center items-center gap-2 py-4 px-4 border border-transparent rounded-xl shadow-lg shadow-teal-500/30 text-sm font-extrabold text-white bg-teal-600 hover:bg-teal-700 transition-all active:scale-[0.99] disabled:opacity-50 outline-none"
                 >
                   {isSubmitting ? (
-                    <><Loader2 className="animate-spin" size={18} /> Provisioning Secure Labspace...</>
+                    <><HeartPulse className="animate-pulse" size={18} aria-hidden="true" /> Setting up your LabSpace…</>
                   ) : (
                     <>Initialize Labspace <ArrowRight size={18} /></>
                   )}
@@ -571,6 +584,14 @@ export default function OnboardingPage() {
           </div>
         </div>
       </div>
+      {legalDocument && (
+        <LegalPoliciesModal
+          key={legalDocument}
+          open
+          initialDocument={legalDocument}
+          onClose={() => setLegalDocument(null)}
+        />
+      )}
     </AuthGuard>
   );
 }

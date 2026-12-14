@@ -1,0 +1,148 @@
+{
+  "metadata": {
+    "title": "Dokumentation | PulseLIMS",
+    "description": "Praxisleitfäden für Laboreingang, Probenverfolgung, Befundfreigaben, geschützte Freigaben und Startprüfungen.",
+    "openGraphTitle": "PulseLIMS-Dokumentation",
+    "openGraphDescription": "Richten Sie LabFlow mit klaren, praxisnahen Leitfäden ein und betreiben Sie es sicher."
+  },
+  "navDocumentation": "Dokumentation",
+  "home": "Startseite",
+  "hero": {
+    "eyebrow": "Dokumentation",
+    "title": "Ein praktischer Leitfaden für Ihren LabSpace",
+    "description": "Beginnen Sie mit den Laboreinstellungen und folgen Sie anschließend dem Ablauf von der Aufnahme über die Probenbearbeitung und Befundfreigabe bis zur Zustellung.",
+    "tags": ["LabSpace einrichten", "Probenverfolgung", "Befundverwaltung", "Betriebsprüfungen"]
+  },
+  "languagePicker": "Diesen Leitfaden in einer anderen Sprache lesen",
+  "languageDraftLabel": "Entwurf",
+  "languageReviewNote": "Entwurf einer maschinellen Übersetzung: Lassen Sie diese Hinweise von einer fachkundigen Person mit Laborerfahrung prüfen, bevor Sie sich darauf verlassen.",
+  "contentsTitle": "Auf dieser Seite",
+  "sections": [
+    {
+      "id": "setup-lab",
+      "eyebrow": "01 · LabSpace",
+      "title": "Richten Sie Ihren LabSpace ein",
+      "listType": "ordered",
+      "items": [
+        "Erstellen Sie den LabSpace mit einem benannten Inhaberkonto und einem starken, einzigartigen Passwort.",
+        "Vervollständigen Sie Angaben zu Laboridentität, Kontakt, Zeitzone, Adresse, Logo und Befundvorlage.",
+        "Laden Sie Mitarbeitende und Prüfende mit den für ihre Aufgaben erforderlichen Mindestberechtigungen ein.",
+        "Üben Sie LabFlow mit synthetischen Datensätzen, bevor Sie echte Patientendaten eingeben."
+      ],
+      "callout": {
+        "tone": "info",
+        "text": "Bewahren Sie Produktionszugangsdaten und Mailanbieter-Token in einem zugelassenen Geheimnisspeicher auf. Kopieren Sie sie nicht in Tickets, Beispieldaten oder diesen Leitfaden."
+      }
+    },
+    {
+      "id": "configure-tests",
+      "eyebrow": "02 · Diagnostikverzeichnis",
+      "title": "Konfigurieren Sie Testdetails vor der Befunderstellung",
+      "paragraphs": [
+        "Prüfen Sie im Diagnostikverzeichnis jeden Test und Parameter, den Ihr Labor verwendet. Legen Sie die passende Einheit, den Referenzwert oder -bereich, den Ergebnistyp, die Pflichtangabe und den Aktivstatus gemäß den freigegebenen Laborverfahren und der Analysemethode fest.",
+        "Übernehmen Sie keinen allgemeinen Referenzbereich, ohne zu bestätigen, dass er für Ihre Methode und Patientengruppe geeignet ist. PulseLIMS speichert konfigurierte Einheiten und Referenzbereiche mit der Befundversion, damit eine spätere Änderung des Verzeichnisses einen bereits freigegebenen Befund nicht unbemerkt verändert."
+      ],
+      "callout": {
+        "tone": "warning",
+        "text": "Fehlt einem freigegebenen Befund wichtiger Kontext, korrigieren Sie die Konfiguration und erstellen Sie einen Nachtrag. Bearbeiten Sie keine freigegebene Version und leiten Sie Einheit oder Referenzbereich nicht nachträglich ab."
+      }
+    },
+    {
+      "id": "register-intakes",
+      "eyebrow": "03 · Patientenaufnahme",
+      "title": "Erfassen und aktualisieren Sie eine Aufnahme",
+      "paragraphs": [
+        "Öffnen Sie Patient Intakes und wählen Sie New Intake. Prüfen Sie Patientendaten, angeforderte Tests, überweisende Ärztin oder überweisenden Arzt, Priorität und Zahlungsangaben vor dem Speichern. Die Auftragsnummer ist die verlässliche Kennung für Etiketten, Warteschlangensuche und Befundsuche.",
+        "Aufnahmedaten können korrigiert werden, solange sich der Auftrag in einem bearbeitbaren Betriebsstatus befindet. Abgeschlossene Datensätze sind schreibgeschützt. Verwenden Sie den vorgesehenen Korrektur- oder Nachtragsprozess, statt einen endgültigen Datensatz zu ändern."
+      ]
+    },
+    {
+      "id": "track-specimens",
+      "eyebrow": "04 · Probenverfolgung",
+      "title": "Dokumentieren Sie jede Übergabe der Probe",
+      "paragraphs": [
+        "Drucken Sie über das Aktionsmenü der Aufnahme ein Barcode-Etikett. Dokumentieren Sie Entnahme und Eingang zum jeweiligen Zeitpunkt und führen Sie die Probe anschließend durch Bearbeitung und Prüfung. Der Status sollte der nächsten zuständigen Person die erwartete Aktion anzeigen."
+      ],
+      "listType": "unordered",
+      "items": [
+        "Entnahme und Entnahmezeit",
+        "Eingang im Labor",
+        "Zuständigkeit für die Bearbeitung",
+        "Prüfung und Abschluss"
+      ],
+      "afterList": [
+        "Wird eine Probe abgelehnt, wählen Sie den genauesten verfügbaren Grund und befolgen Sie das laborinterne Verfahren zur erneuten Entnahme. Hinweise zur Bearbeitungszeit sind organisatorische Hinweise und keine Einschätzung der klinischen Dringlichkeit."
+      ]
+    },
+    {
+      "id": "report-lifecycle",
+      "eyebrow": "05 · Befundkontrolle",
+      "title": "Prüfen, genehmigen und veröffentlichen Sie Befunde",
+      "cards": [
+        { "title": "Entwurf", "description": "Tragen Sie Ergebnisse und befundbezogene Hinweise ein und speichern Sie Änderungen im Entwurf." },
+        { "title": "Geprüft", "description": "Eine prüfende Person bestätigt, dass die Ergebnisse zur Genehmigung bereit sind." },
+        { "title": "Genehmigt", "description": "Eine berechtigte Person genehmigt diese Befundversion." },
+        { "title": "Freigegeben", "description": "Die Version wird unveränderlich und kann gedruckt oder geteilt werden." }
+      ],
+      "afterList": [
+        "Jede Version besitzt einen Prüfverlauf mit handelnder Person und Zeitstempel. Muss ein freigegebener Befund geändert werden, erstellen Sie eine neue Version und bewahren Sie den ursprünglichen Befund sowie die Versionsbeziehung auf. Befolgen Sie die unabhängigen Prüf- und Freigabeverfahren Ihres Labors."
+      ]
+    },
+    {
+      "id": "share-reports",
+      "eyebrow": "06 · Zustellung",
+      "title": "Teilen Sie Befunde mit Sorgfalt",
+      "paragraphs": [
+        "Nur freigegebene Befunde können geteilt werden. Bestätigen Sie die Einwilligung der Patientin oder des Patienten, wählen Sie die vorgesehene Person oder überweisende Praxis und prüfen Sie die Empfängeradresse, bevor Sie einen geschützten Link erstellen. Links laufen ab und können vom Laborpersonal widerrufen werden.",
+        "Der Zugangscode wird per E-Mail zugestellt. WhatsApp öffnet eine vom Benutzer gesteuerte Nachricht, die nur den geschützten Link enthält; der Code wird dem Empfänger weiterhin per E-Mail zugestellt. Senden Sie niemals Befundinhalte oder Zugangscodes über ungeschützte Nachrichten."
+      ]
+    },
+    {
+      "id": "subscriptions",
+      "eyebrow": "07 · Tarife und Abrechnung",
+      "title": "Beantragen Sie einen Tarif und lösen Sie einen Gutscheincode ein",
+      "paragraphs": [
+        "Veröffentlichte Tarife zeigen monatliche und jährliche Preise in INR. Inhaber eines LabSpace können unter Billing ein Abonnement beantragen, einen gültigen Gutscheincode prüfen und den ermäßigten Betrag vor dem Absenden ansehen. Anträge bleiben ausstehend, bis eine Administratorin oder ein Administrator die Zahlung unabhängig geprüft und den Abrechnungszeitraum erfasst hat. Wenden Sie sich für Zahlungsanweisungen an die Abrechnungsverwaltung. PulseLIMS erfasst keine Kartendaten, erstellt keine Rechnungen und verlängert Abonnements nicht automatisch.",
+        "Tarifpreise werden für jeden Antrag gespeichert; spätere Tarifänderungen ändern bestehende Anträge nicht. Gutscheincodes werden serverseitig auf Aktivierung, Ablauf, Tarifberechtigung und Einlösungsgrenzen geprüft. Fügen Sie Zahlungsreferenzen keine sensiblen Patientendaten hinzu."
+      ]
+    },
+    {
+      "id": "health-recovery",
+      "eyebrow": "08 · Betrieb",
+      "title": "Prüfen Sie Dienststatus und Wiederherstellung",
+      "endpoints": [
+        { "path": "/health", "description": "bestätigt, dass der API-Prozess antwortet." },
+        { "path": "/health/ready", "description": "prüft die Verbindung zur Datenbank." }
+      ],
+      "paragraphs": [
+        "Eine Bereitschaftsantwort ersetzt nicht die Überwachung des Datenbankanbieters, des E-Mail-Versands oder des Frontends.",
+        "Erstellen Sie Sicherungen nach dem empfohlenen Verfahren des verwalteten Datenbankanbieters und üben Sie die Wiederherstellung in einer isolierten Staging-Umgebung. Prüfen Sie danach Datenintegrität und Anwendungsverhalten. Ein Sicherungsauftrag ohne erfolgreiche Wiederherstellungsübung ist kein geprüfter Wiederherstellungsplan."
+      ]
+    },
+    {
+      "id": "launch-checklist",
+      "eyebrow": "09 · Vor dem Start",
+      "title": "Eine praktische Start-Checkliste",
+      "listType": "checklist",
+      "items": [
+        "Richten Sie HTTPS-Ursprünge und die öffentliche Frontend-URL ein.",
+        "Testen Sie Registrierung, Passwortwiederherstellung, Aufnahme und Befundfreigabe.",
+        "Bestätigen Sie E-Mail-Zustellung und Zugangscodes für geschützte Freigaben.",
+        "Üben Sie die Wiederherstellung von Sicherungen in Staging.",
+        "Prüfen Sie Rollenberechtigungen anhand der tatsächlichen Aufgaben des Personals.",
+        "Bestätigen Sie Testeinheiten und Referenzbereiche mit der Laborleitung.",
+        "Prüfen Sie Aufbewahrung, Einwilligung und Verfahren zur Reaktion auf Vorfälle.",
+        "Schulen Sie das Personal mit synthetischen Datensätzen, bevor Sie das System produktiv einsetzen."
+      ],
+      "callout": {
+        "tone": "info",
+        "text": "PulseLIMS begründet für sich allein keine behördliche Zertifizierung oder Produktionsreife. Lassen Sie die einsatzbezogenen Anforderungen von qualifizierten Compliance- und Laborfachleuten prüfen."
+      }
+    }
+  ],
+  "cta": {
+    "title": "Sie suchen einen Einstieg?",
+    "description": "Erstellen Sie einen LabSpace und richten Sie ihn gemeinsam mit Ihrem Laborteam ein.",
+    "button": "LabSpace erstellen"
+  }
+}

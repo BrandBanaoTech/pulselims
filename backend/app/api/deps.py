@@ -1,6 +1,6 @@
 import uuid
 import logging
-from typing import Callable, Dict, Any
+from typing import Callable, Dict, Any, Optional
 from fastapi import Depends, HTTPException, status, Request, Header
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
@@ -25,14 +25,60 @@ oauth2_scheme = OAuth2PasswordBearer(
     scheme_name="JWT"
 )
 
+LAB_ROLE_PERMISSIONS = {
+    "owner": {"*"},
+    "admin": {
+        "read_lab_settings",
+        "update_lab_settings",
+        "manage_users",
+        "view_doctors",
+        "manage_doctors",
+        "view_tests",
+        "manage_tests",
+        "view_intakes",
+        "manage_intakes",
+        "review_reports",
+        "approve_reports",
+        "release_reports",
+        "view_doctors",
+        "share_reports",
+    },
+    "reviewer": {
+        "read_lab_settings",
+        "view_tests",
+        "view_intakes",
+        "review_reports",
+        "view_doctors",
+        "share_reports",
+    },
+    "staff": {
+        "view_tests",
+        "view_intakes",
+        "manage_intakes",
+        "view_doctors",
+    },
+}
+
+
+def expand_lab_permissions(permissions: list[str] | None) -> set[str]:
+    """Expand named lab roles into their allowed actions."""
+    effective_permissions = set(permissions or [])
+    for role in tuple(effective_permissions):
+        effective_permissions.update(LAB_ROLE_PERMISSIONS.get(role, set()))
+    return effective_permissions
+
+
 # ==========================================
 # CORE AUTHENTICATION DEPENDENCY
 # ==========================================
-def get_current_token_payload(token: str = Depends(oauth2_scheme)) -> TokenPayload:
-    """Validates the Bearer JWT and converts it into a typed TokenPayload object."""
+def get_current_token_payload(
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+) -> TokenPayload:
+    """Validates the JWT and rejects tokens revoked by a session-version change."""
     raw_payload = decode_access_token(token)
     try:
-        return TokenPayload(**raw_payload)
+        payload = TokenPayload(**raw_payload)
     except ValidationError as e:
         logger.error(f"Malformed Token Payload: {e}")
         raise HTTPException(
@@ -41,6 +87,19 @@ def get_current_token_payload(token: str = Depends(oauth2_scheme)) -> TokenPaylo
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    try:
+        user_uuid = uuid.UUID(payload.sub)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token format.")
+
+    user = db.execute(select(User).where(User.id == user_uuid)).scalars().first()
+    if not user or not user.is_active or payload.ver != user.token_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session has been revoked. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return payload
 # ==========================================
 # ACTIVE USER VERIFICATION (Anti-Zombie Token)
 # ==========================================
@@ -109,6 +168,22 @@ def get_current_active_user(
                 }
             )
 
+        active_membership = db.execute(
+            select(LabMembership.id).where(
+                LabMembership.user_id == current_user.id,
+                LabMembership.lab_id == current_user.default_lab_id,
+                LabMembership.status == MembershipStatus.ACTIVE,
+            )
+        ).scalar_one_or_none()
+        if active_membership is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "error_code": "LAB_ACCESS_REVOKED",
+                    "message": "Your workspace membership is no longer active.",
+                },
+            )
+
     return current_user
 
 
@@ -116,43 +191,69 @@ def get_current_active_user(
 # TENANT-SCOPED RBAC DEPENDENCY FACTORY
 # ==========================================
 def require_lab_permission(required_permission: str) -> Callable:
-    """Dependency Factory: Validates contextual permissions for the user's default lab."""
+    """Validates permissions for the user's active default lab, never a caller-selected tenant."""
     def permission_checker(
+        x_lab_id: Optional[str] = Header(default=None),
         db: Session = Depends(get_db),
         token_payload: TokenPayload = Depends(get_current_token_payload)
     ) -> TokenPayload:
-        
-        user_uuid = uuid.UUID(token_payload.sub)
 
-        stmt = (
-            select(LabMembership)
-            .join(User, User.id == LabMembership.user_id)
-            .join(Lab, Lab.id == LabMembership.lab_id)
-            .where(
-                User.id == user_uuid,
-                User.is_active == True,
-                LabMembership.user_id == user_uuid,
-                Lab.id == User.default_lab_id,
-                Lab.is_active == True 
-            )
-        )
-        membership = db.execute(stmt).scalars().first()
+        try:
+            user_uuid = uuid.UUID(token_payload.sub)
+        except ValueError:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token format.")
 
-        if not membership:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Access Denied: Your workspace or membership has been suspended or deleted."
-            )
-        
-        user_permissions = membership.permissions or []
-        is_owner = "owner" in user_permissions
-            
-        if membership.status != MembershipStatus.ACTIVE and not is_owner:
+        user = db.execute(
+            select(User).where(User.id == user_uuid, User.is_active.is_(True))
+        ).scalars().first()
+        if not user or not user.default_lab_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Access denied. Membership status: {membership.status.name}."
+                detail="Access denied. No active laboratory workspace is assigned.",
             )
 
+        if x_lab_id:
+            try:
+                requested_lab_id = uuid.UUID(x_lab_id)
+            except ValueError:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Access denied. Invalid laboratory context.",
+                )
+            if requested_lab_id != user.default_lab_id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Access denied. The requested laboratory is not your active workspace.",
+                )
+
+        stmt = (
+            select(LabMembership, Lab.owner_id)
+            .join(Lab, Lab.id == LabMembership.lab_id)
+            .where(
+                LabMembership.user_id == user_uuid,
+                LabMembership.lab_id == user.default_lab_id,
+                LabMembership.status == MembershipStatus.ACTIVE,
+                Lab.is_active.is_(True),
+            )
+        )
+        membership_row = db.execute(stmt).first()
+
+        if not membership_row:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "error_code": "LAB_ACCESS_REVOKED",
+                    "message": "Your workspace or membership is no longer active.",
+                },
+            )
+        
+        membership, lab_owner_id = membership_row
+        user_permissions = expand_lab_permissions(membership.permissions)
+        is_owner = membership.user_id == lab_owner_id
+        if not is_owner:
+            user_permissions.discard("*")
+            user_permissions.discard("owner")
+            
         if not is_owner and required_permission not in user_permissions:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -162,6 +263,40 @@ def require_lab_permission(required_permission: str) -> Callable:
         return token_payload
 
     return permission_checker
+
+
+def require_lab_path_permission(required_permission: str) -> Callable:
+    """Require the route's lab ID to match the lab authorized by the RBAC check."""
+    permission_checker = require_lab_permission(required_permission)
+
+    def path_permission_checker(
+        lab_id: uuid.UUID,
+        db: Session = Depends(get_db),
+        token_payload: TokenPayload = Depends(permission_checker),
+    ) -> TokenPayload:
+        try:
+            user_uuid = uuid.UUID(token_payload.sub)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token format.",
+            )
+
+        authorized_lab = db.execute(
+            select(User.default_lab_id).where(
+                User.id == user_uuid,
+                User.is_active.is_(True),
+            )
+        ).scalar_one_or_none()
+        if authorized_lab != lab_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Laboratory not found or you do not have access.",
+            )
+
+        return token_payload
+
+    return path_permission_checker
 
 
 # ==========================================
@@ -194,7 +329,15 @@ def require_admin_cookie(
     
     try:
         payload = decode_access_token(token)
-        if not payload.get("is_superadmin"):
+        user_uuid = uuid.UUID(payload.get("sub", ""))
+        user = db.execute(select(User).where(User.id == user_uuid)).scalars().first()
+        if (
+            not payload.get("is_superadmin")
+            or not user
+            or not user.is_active
+            or not user.is_platform_admin
+            or payload.get("ver", 0) != user.token_version
+        ):
             raise HTTPException(status_code=status.HTTP_303_SEE_OTHER, headers={"Location": "/admin/login"})
         return payload
     except Exception:
@@ -203,12 +346,30 @@ def require_admin_cookie(
 
 async def verify_lab_access(
     x_lab_id: str = Header(None), 
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
 ):
-    if not x_lab_id:
+    if not x_lab_id or not current_user.default_lab_id:
         raise HTTPException(status_code=403, detail="Lab context missing.")
 
-    lab = db.query(Lab).filter(Lab.id == x_lab_id).first()
+    try:
+        requested_lab_id = uuid.UUID(x_lab_id)
+    except ValueError:
+        raise HTTPException(status_code=403, detail="Invalid lab context.")
+
+    if requested_lab_id != current_user.default_lab_id:
+        raise HTTPException(status_code=403, detail="Access denied to this lab.")
+
+    lab = db.execute(
+        select(Lab)
+        .join(LabMembership, LabMembership.lab_id == Lab.id)
+        .where(
+            Lab.id == requested_lab_id,
+            LabMembership.user_id == current_user.id,
+            LabMembership.status == MembershipStatus.ACTIVE,
+            Lab.is_active.is_(True),
+        )
+    ).scalars().first()
     
     if not lab:
         # 🚀 Must include the word "Lab" or "Workspace"

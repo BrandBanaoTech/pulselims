@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const phoneRegex = /^\+?[1-9]\d{1,14}$/;
+const phoneRegex = /^\d{4,15}$/;
 
 export const patientIntakeSchema = z.object({
   first_name: z.string().min(2, "First name is required").trim(),
@@ -9,7 +9,7 @@ export const patientIntakeSchema = z.object({
     error: "Please select a gender",
   }),
   date_of_birth: z.string().min(1, "Date of birth is required"),
-  mobile: z.string().regex(phoneRegex, "Must be a valid mobile number"),
+  mobile: z.string().regex(phoneRegex, "Enter the national number without the country code."),
   email: z.string().email("Invalid email format").optional().or(z.literal("")),
   blood_group: z.enum(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]).optional(),
   address: z.object({

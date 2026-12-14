@@ -99,7 +99,7 @@
                         <td class="px-6 py-4 whitespace-nowrap">
                             <!-- Toggle Super Admin -->
                             <div class="relative inline-block w-12 mr-2 align-middle select-none transition duration-200 ease-in">
-                                <input type="checkbox" onchange="toggleApi(this, '/admin/api/users/{{ user.id }}/toggle-admin')" class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer" {% if user.is_superadmin %}checked{% endif %}/>
+                                <input type="checkbox" onchange="toggleApi(this, '/admin/api/users/{{ user.id }}/toggle-admin')" class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer" {% if user.is_platform_admin %}checked{% endif %}/>
                                 <label class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"><div class="toggle-circle"></div></label>
                             </div>
                         </td>
@@ -212,6 +212,7 @@
                                 data-price="{{ test.default_price }}"
                                 data-tat="{{ test.default_tat }}"
                                 data-guidelines="{{ test.clinical_guidelines or '' }}"
+                                data-parameters='{{ test_parameter_json[test.id|string] | e }}'
                                 onclick="openEditModalFromBtn(this)">
                                 Edit
                             </button>
@@ -273,6 +274,11 @@
                             <label class="block text-sm font-medium text-gray-700">Clinical Guidelines</label>
                             <textarea id="clinical_guidelines" rows="2" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"></textarea>
                         </div>
+                        <div class="col-span-2">
+                            <label class="block text-sm font-medium text-gray-700">Report Parameters (JSON)</label>
+                            <textarea id="parameters" rows="5" placeholder='[{"name":"Hemoglobin","unit":"g/dL","reference_low":12,"reference_high":16,"value_type":"numeric","is_required":true}]' class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 font-mono text-xs focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"></textarea>
+                            <p class="mt-1 text-xs text-gray-500">Each parameter may include unit, reference_value, reference_low, reference_high, value_type ("numeric" or "text"), is_required, and display_order.</p>
+                        </div>
                     </div>
                     <div class="flex justify-end gap-3 mt-6">
                         <button type="button" onclick="toggleModal('testModal')" class="bg-white py-2 px-4 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
@@ -328,6 +334,11 @@
                         <div class="col-span-2">
                             <label class="block text-sm font-medium text-gray-700">Clinical Guidelines</label>
                             <textarea id="edit_clinical_guidelines" rows="2" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"></textarea>
+                        </div>
+                        <div class="col-span-2">
+                            <label class="block text-sm font-medium text-gray-700">Report Parameters (JSON)</label>
+                            <textarea id="edit_parameters" rows="5" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 font-mono text-xs focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"></textarea>
+                            <p class="mt-1 text-xs text-gray-500">Use an array of parameter objects. Numeric reference intervals are used for server-side result flags.</p>
                         </div>
                     </div>
                     <div class="flex justify-end gap-3 mt-6">
@@ -402,8 +413,21 @@
             modal.classList.toggle('hidden');
         }
 
+        function parseParameters(inputId) {
+            try {
+                const parameters = JSON.parse(document.getElementById(inputId).value || "[]");
+                if (!Array.isArray(parameters)) throw new Error("Report parameters must be a JSON array.");
+                return parameters;
+            } catch (error) {
+                showToast(error.message || "Report parameters must be valid JSON.");
+                return null;
+            }
+        }
+
         async function submitNewTest(event) {
             event.preventDefault(); // Stop the form from causing a full page reload
+            const parameters = parseParameters("parameters");
+            if (!parameters) return;
             
             const btn = document.getElementById("submitTestBtn");
             const originalText = btn.innerText;
@@ -418,7 +442,8 @@
                 sample_type: document.getElementById('sample_type').value,
                 default_price: parseFloat(document.getElementById('default_price').value),
                 default_tat: document.getElementById('default_tat').value,
-                clinical_guidelines: document.getElementById('clinical_guidelines').value || null
+                clinical_guidelines: document.getElementById('clinical_guidelines').value || null,
+                parameters: parameters
             };
 
             try {
@@ -467,7 +492,7 @@
                 const data = await response.json();
                 
                 if (response.ok) {
-                    alert(`Upload Complete!\n✅ Added: ${data.added}\n⏭️ Skipped (Duplicates): ${data.skipped}`);
+                    alert(`Upload Complete!\n✅ Added: ${data.added}\n🔄 Updated: ${data.updated}`);
                     window.location.reload();
                 } else {
                     showToast(data.error || "Failed to upload tests");
@@ -487,6 +512,11 @@
             document.getElementById('edit_default_price').value = buttonElement.dataset.price;
             document.getElementById('edit_default_tat').value = buttonElement.dataset.tat;
             document.getElementById('edit_clinical_guidelines').value = buttonElement.dataset.guidelines;
+            document.getElementById('edit_parameters').value = JSON.stringify(
+                JSON.parse(buttonElement.dataset.parameters || "[]"),
+                null,
+                2
+            );
 
             toggleModal('editTestModal');
         }
@@ -494,6 +524,8 @@
         // --- 2. SUBMIT EDIT FORM ---
         async function submitEditTest(event) {
             event.preventDefault();
+            const parameters = parseParameters("edit_parameters");
+            if (!parameters) return;
             const testId = document.getElementById('edit_test_id').value;
             const btn = document.getElementById("updateTestBtn");
             btn.innerText = "Updating...";
@@ -506,7 +538,8 @@
                 sample_type: document.getElementById('edit_sample_type').value,
                 default_price: parseFloat(document.getElementById('edit_default_price').value),
                 default_tat: document.getElementById('edit_default_tat').value,
-                clinical_guidelines: document.getElementById('edit_clinical_guidelines').value || null
+                clinical_guidelines: document.getElementById('edit_clinical_guidelines').value || null,
+                parameters: parameters
             };
 
             try {

@@ -1,6 +1,8 @@
 import httpx
 import logging
+from html import escape
 from pydantic import EmailStr
+from urllib.parse import urlencode
 
 from ..core.config import settings
 
@@ -114,6 +116,284 @@ async def send_registration_otp(target_email: EmailStr, otp_code: str):
                 
     except Exception:
         logger.error("HTTP API Failure during OTP dispatch for %s", masked, exc_info=True)
+
+
+async def send_lab_invitation_otp(
+    target_email: EmailStr,
+    otp_code: str,
+    lab_name: str,
+    lab_id: str,
+    expires_in_minutes: int,
+):
+    if not settings.GOOGLE_MAIL_WEBHOOK or not settings.GOOGLE_MAIL_TOKEN:
+        raise RuntimeError("Team invitation email delivery is not configured.")
+
+    invitation_url = (
+        f"{settings.FRONTEND_URL.rstrip('/')}/accept-invitation?"
+        f"{urlencode({'lab_id': lab_id, 'email': str(target_email)})}"
+    )
+    html_content = f"""
+    <!DOCTYPE html>
+    <html>
+    <body style="background:#f8fafc;padding:40px 20px;font-family:Arial,sans-serif;">
+      <div style="background:#fff;max-width:520px;margin:0 auto;padding:32px;border:1px solid #e2e8f0;border-radius:12px;">
+        <h1 style="color:#0f766e;">PulseLIMS</h1>
+        <h2>Invitation to {escape(lab_name)}</h2>
+        <p>You have been invited to join a laboratory workspace. Use this code to accept:</p>
+        <p style="font-family:monospace;font-size:36px;font-weight:bold;letter-spacing:8px;color:#0f766e;">{otp_code}</p>
+        <p>This code expires in {expires_in_minutes} minutes and can only be used once.</p>
+        <p><a href="{escape(invitation_url, quote=True)}">Accept invitation</a></p>
+        <p>If you were not expecting this invitation, you can ignore this email.</p>
+      </div>
+    </body>
+    </html>
+    """
+    payload = {
+        "api_token": settings.GOOGLE_MAIL_TOKEN,
+        "to": target_email,
+        "subject": "Your PulseLIMS laboratory invitation",
+        "html_content": html_content,
+    }
+    masked = mask_email(target_email)
+
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                settings.GOOGLE_MAIL_WEBHOOK,
+                json=payload,
+                timeout=15.0,
+                follow_redirects=True,
+            )
+            response.raise_for_status()
+            response_data = response.json()
+            if not response_data.get("success"):
+                raise RuntimeError("Mail provider rejected the invitation.")
+        logger.info("Laboratory invitation email sent", extra={"target": masked})
+    except Exception as exc:
+        logger.error("Laboratory invitation email failed for %s", masked, exc_info=True)
+        raise RuntimeError("Could not deliver the team invitation email.") from exc
+
+
+async def _send_sensitive_access_email(
+    target_email: EmailStr,
+    subject: str,
+    heading: str,
+    description: str,
+    otp_code: str,
+    expires_in_minutes: int,
+    action_url: str | None = None,
+):
+    if not settings.GOOGLE_MAIL_WEBHOOK or not settings.GOOGLE_MAIL_TOKEN:
+        raise RuntimeError("Secure email delivery is not configured.")
+    link = (
+        f'<p><a href="{escape(action_url, quote=True)}">Open secure report</a></p>'
+        if action_url
+        else ""
+    )
+    html_content = f"""
+    <!DOCTYPE html>
+    <html>
+    <body style="background:#f8fafc;padding:40px 20px;font-family:Arial,sans-serif;">
+      <div style="background:#fff;max-width:520px;margin:0 auto;padding:32px;border:1px solid #e2e8f0;border-radius:12px;">
+        <h1 style="color:#0f766e;">PulseLIMS</h1>
+        <h2>{escape(heading)}</h2>
+        <p>{escape(description)}</p>
+        <p style="font-family:monospace;font-size:36px;font-weight:bold;letter-spacing:8px;color:#0f766e;">{escape(otp_code)}</p>
+        <p>This code expires in {expires_in_minutes} minutes and can be used once.</p>
+        {link}
+        <p>Never share this code with anyone. If you did not request access, ignore this email.</p>
+      </div>
+    </body>
+    </html>
+    """
+    payload = {
+        "api_token": settings.GOOGLE_MAIL_TOKEN,
+        "to": target_email,
+        "subject": subject,
+        "html_content": html_content,
+    }
+    masked = mask_email(target_email)
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                settings.GOOGLE_MAIL_WEBHOOK,
+                json=payload,
+                timeout=15.0,
+                follow_redirects=True,
+            )
+            response.raise_for_status()
+            response_data = response.json()
+            if not response_data.get("success"):
+                raise RuntimeError("Mail provider rejected the secure access email.")
+        logger.info("Secure access email sent", extra={"target": masked})
+    except Exception as exc:
+        logger.error("Secure access email failed for %s", masked, exc_info=True)
+        raise RuntimeError("Could not deliver the secure access email.") from exc
+
+
+async def send_report_share_email(
+    target_email: EmailStr,
+    recipient_name: str,
+    lab_name: str,
+    access_code: str,
+    secure_url: str,
+    expires_in_hours: int,
+):
+    await _send_sensitive_access_email(
+        target_email,
+        "A secure laboratory report is ready",
+        "Secure report access",
+        f"Hello {recipient_name}, {lab_name} has shared a report with you.",
+        access_code,
+        15,
+        secure_url,
+    )
+    logger.info(
+        "Report share email sent",
+        extra={"target": mask_email(target_email), "expires_in_hours": expires_in_hours},
+    )
+
+
+async def send_patient_portal_otp(
+    target_email: EmailStr,
+    otp_code: str,
+    expires_in_minutes: int = 10,
+):
+    await _send_sensitive_access_email(
+        target_email,
+        "Your PulseLIMS patient portal code",
+        "Patient portal sign-in",
+        "Use this code to securely access reports registered to this email address.",
+        otp_code,
+        expires_in_minutes,
+    )
+
+
+async def _send_password_reset_otp(
+    target_email: EmailStr,
+    otp_code: str,
+    expires_in_minutes: int,
+    account_type: str,
+    subject: str,
+):
+    """Send a password reset OTP without including account details in the email."""
+    html_content = f"""
+    <!DOCTYPE html>
+    <html>
+    <body style="background-color:#f8fafc;padding:40px 20px;font-family:Arial,sans-serif;">
+        <div style="background:#fff;max-width:500px;margin:0 auto;padding:32px;border:1px solid #e2e8f0;border-radius:12px;">
+            <h1 style="color:#0f766e;">PulseLIMS</h1>
+            <h2>Password reset request</h2>
+            <p>Use this one-time code to reset your PulseLIMS {account_type} password:</p>
+            <p style="font-family:monospace;font-size:36px;font-weight:bold;letter-spacing:8px;color:#0f766e;">{otp_code}</p>
+            <p>This code expires in {expires_in_minutes} minutes. Do not share it with anyone.</p>
+            <p>If you did not request a password reset, you can ignore this email.</p>
+        </div>
+    </body>
+    </html>
+    """
+    payload = {
+        "api_token": settings.GOOGLE_MAIL_TOKEN,
+        "to": target_email,
+        "subject": subject,
+        "html_content": html_content,
+    }
+    masked = mask_email(target_email)
+
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                settings.GOOGLE_MAIL_WEBHOOK,
+                json=payload,
+                timeout=15.0,
+                follow_redirects=True,
+            )
+            response.raise_for_status()
+            response_data = response.json()
+            if not response_data.get("success"):
+                logger.error(
+                    "Password reset email rejected by Google Webhook for %s: %s",
+                    masked,
+                    response_data.get("error"),
+                )
+    except Exception:
+        logger.error("Password reset email dispatch failed for %s", masked, exc_info=True)
+
+
+async def send_password_reset_otp(
+    target_email: EmailStr,
+    otp_code: str,
+    expires_in_minutes: int,
+):
+    await _send_password_reset_otp(
+        target_email,
+        otp_code,
+        expires_in_minutes,
+        "account",
+        "Your PulseLIMS password reset code",
+    )
+
+
+async def send_admin_password_reset_otp(
+    target_email: EmailStr,
+    otp_code: str,
+    expires_in_minutes: int,
+):
+    await _send_password_reset_otp(
+        target_email,
+        otp_code,
+        expires_in_minutes,
+        "platform administrator",
+        "Your PulseLIMS administrator password reset code",
+    )
+
+
+async def send_admin_login_otp(
+    target_email: EmailStr,
+    otp_code: str,
+    expires_in_minutes: int,
+):
+    html_content = f"""
+    <!DOCTYPE html>
+    <html>
+    <body style="background-color:#f8fafc;padding:40px 20px;font-family:Arial,sans-serif;">
+        <div style="background:#fff;max-width:500px;margin:0 auto;padding:32px;border:1px solid #e2e8f0;border-radius:12px;">
+            <h1 style="color:#0f766e;">PulseLIMS</h1>
+            <h2>Administrator sign-in verification</h2>
+            <p>Use this one-time code to complete your platform administrator sign-in:</p>
+            <p style="font-family:monospace;font-size:36px;font-weight:bold;letter-spacing:8px;color:#0f766e;">{otp_code}</p>
+            <p>This code expires in {expires_in_minutes} minutes. Do not share it with anyone.</p>
+            <p>If you did not attempt to sign in, you can ignore this email.</p>
+        </div>
+    </body>
+    </html>
+    """
+    payload = {
+        "api_token": settings.GOOGLE_MAIL_TOKEN,
+        "to": target_email,
+        "subject": "Your PulseLIMS administrator sign-in code",
+        "html_content": html_content,
+    }
+    masked = mask_email(target_email)
+
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                settings.GOOGLE_MAIL_WEBHOOK,
+                json=payload,
+                timeout=15.0,
+                follow_redirects=True,
+            )
+            response.raise_for_status()
+            response_data = response.json()
+            if not response_data.get("success"):
+                logger.error(
+                    "Administrator sign-in email rejected for %s: %s",
+                    masked,
+                    response_data.get("error"),
+                )
+    except Exception:
+        logger.error("Administrator sign-in email dispatch failed for %s", masked, exc_info=True)
 
 
 # ==========================================

@@ -1,8 +1,23 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from enum import Enum
 from typing import Optional, List
-from pydantic import BaseModel, ConfigDict, Field, UUID4, model_validator, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    UUID4,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
+
+
+def _serialize_as_utc(value: Optional[datetime]) -> Optional[datetime]:
+    if value is None:
+        return None
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 # ==========================================
 # 1. ENUMS
@@ -39,7 +54,11 @@ class PaymentStatusEnum(str, Enum):
 class IntakeStatusEnum(str, Enum):
     REGISTERED = "registered"
     SAMPLE_COLLECTED = "sample_collected"
+    SAMPLE_RECEIVED = "sample_received"
+    SAMPLE_REJECTED = "sample_rejected"
     PROCESSING = "processing"
+    VERIFICATION = "verification"
+    READY = "ready"
     COMPLETED = "completed"
     CANCELLED = "cancelled"
 
@@ -52,6 +71,7 @@ class PatientPayload(BaseModel):
     age: int = Field(..., ge=0, le=120)
     gender: GenderEnum
     phone: str = Field(..., min_length=10, max_length=15, pattern=r"^\+?[0-9\-\s]+$")
+    email: Optional[EmailStr] = None
     address: Optional[str] = Field(None, max_length=500)
     
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -60,6 +80,7 @@ class PatientPayload(BaseModel):
 class ClinicalPayload(BaseModel):
     priority: PriorityEnum = Field(default=PriorityEnum.ROUTINE)
     doctor_reference: Optional[str] = Field(None, alias="doctor_refrence", max_length=150)
+    doctor_id: Optional[UUID4] = None
     clinical_notes: Optional[str] = Field(None, max_length=1000)
     test_ids: List[UUID4] = Field(..., min_length=1)
 
@@ -102,10 +123,23 @@ class IntakeCreate(BaseModel):
 class IntakeUpdate(BaseModel):
     """Payload for updating status, collecting balance, or amending notes."""
     status: Optional[IntakeStatusEnum] = None
+    rejection_reason: Optional[str] = Field(None, min_length=3, max_length=500)
+    additional_payment: Optional[Decimal] = Field(None, gt=0, max_digits=10, decimal_places=2)
+    payment_method: Optional[PaymentMethodEnum] = None
+    patient_name: Optional[str] = Field(None, min_length=2, max_length=150)
+    patient_phone: Optional[str] = Field(None, min_length=10, max_length=15, pattern=r"^\+?[0-9\-\s]+$")
+    patient_age: Optional[int] = Field(None, ge=0, le=120)
+    patient_gender: Optional[GenderEnum] = None
+    patient_address: Optional[str] = Field(None, max_length=500)
+    referring_doctor_id: Optional[UUID4] = None
+    clinical_notes: Optional[str] = Field(None, max_length=1000)
     priority: Optional[PriorityEnum] = None
     test_ids: Optional[List[UUID4]] = Field(None, min_length=1)
     tests: Optional[List[str]] = Field(None, max_length=30)
     billing: Optional[BillingPayload] = None
+    patient_email: Optional[EmailStr] = None
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     # referring_doctor: Optional[str] = Field(None, max_length=150)
     # clinical_notes: Optional[str] = Field(None, max_length=1000)
@@ -134,6 +168,7 @@ class IntakeResponse(BaseModel):
     # Patient Data (Embedded)
     patient_name: str
     patient_phone: str
+    patient_email: Optional[EmailStr] = None
     patient_age: int
     patient_gender: GenderEnum
     patient_address: Optional[str] = None
@@ -141,6 +176,7 @@ class IntakeResponse(BaseModel):
     # Clinical Data
     priority: PriorityEnum
     referring_doctor: Optional[str] = None
+    referring_doctor_id: Optional[UUID4] = None
     clinical_notes: Optional[str] = None
     test_ids: List[UUID4]
     tests: List[str] = None
@@ -149,6 +185,15 @@ class IntakeResponse(BaseModel):
     status: IntakeStatusEnum
     intake_date: datetime
     sample_collection_date: Optional[datetime] = None
+    sample_received_at: Optional[datetime] = None
+    processing_started_at: Optional[datetime] = None
+    verification_started_at: Optional[datetime] = None
+    ready_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    cancelled_at: Optional[datetime] = None
+    report_released_at: Optional[datetime] = None
+    turnaround_due_at: Optional[datetime] = None
+    rejection_reason: Optional[str] = None
     updated_at: Optional[datetime] = None
     
     # Financials
@@ -163,3 +208,66 @@ class IntakeResponse(BaseModel):
     balance_due: Decimal 
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_serializer(
+        "intake_date",
+        "sample_collection_date",
+        "sample_received_at",
+        "processing_started_at",
+        "verification_started_at",
+        "ready_at",
+        "completed_at",
+        "cancelled_at",
+        "report_released_at",
+        "turnaround_due_at",
+        "updated_at",
+        when_used="json",
+    )
+    def serialize_workflow_datetimes(self, value: Optional[datetime]):
+        return _serialize_as_utc(value)
+
+
+class SpecimenEventResponse(BaseModel):
+    id: UUID4
+    actor_name: str
+    action: str
+    from_status: Optional[str] = None
+    to_status: str
+    reason: Optional[str] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_serializer("created_at", when_used="json")
+    def serialize_created_at(self, value: datetime):
+        return _serialize_as_utc(value)
+
+
+class PaymentCollectionResponse(BaseModel):
+    id: UUID4
+    intake_id: UUID4
+    amount: Decimal
+    payment_method: PaymentMethodEnum
+    collector_name: Optional[str] = None
+    created_at: datetime
+
+    @field_serializer("created_at", when_used="json")
+    def serialize_created_at(self, value: datetime):
+        return _serialize_as_utc(value)
+
+
+class IntakeHistoryItem(BaseModel):
+    intake: IntakeResponse
+    released_at: Optional[datetime] = None
+    report_version_number: Optional[int] = None
+
+    @field_serializer("released_at", when_used="json")
+    def serialize_released_at(self, value: Optional[datetime]):
+        return _serialize_as_utc(value)
+
+
+class IntakeHistoryResponse(BaseModel):
+    items: List[IntakeHistoryItem]
+    total: int
+    limit: int
+    offset: int

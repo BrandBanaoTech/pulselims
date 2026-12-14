@@ -213,9 +213,9 @@ export function TenantSwitcher() {
 
         {/* Quick-Access Settings Button */}
         <button 
-          onClick={() => router.push('/dashboard/settings')}
+          onClick={() => router.push('/settings')}
           className="p-2 text-slate-400 hover:text-teal-600 hover:bg-white rounded-lg transition-all duration-200 border border-transparent hover:border-slate-200 hover:shadow-sm shrink-0"
-          title="Workspace Settings"
+          title="LabSpace settings"
           aria-label="Settings"
         >
           <Settings size={18} strokeWidth={2.5} />

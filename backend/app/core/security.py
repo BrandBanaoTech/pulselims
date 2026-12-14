@@ -46,6 +46,7 @@ def create_access_token(
     mobile: str, 
     is_superadmin: bool = False,
     lab_permissions: Optional[Dict[str, list]] = None,
+    token_version: int = 0,
     expires_delta: Optional[timedelta] = None
 ) -> str:
     """
@@ -69,6 +70,7 @@ def create_access_token(
         "mobile": mobile,
         "is_superadmin": is_superadmin,
         "lab_permissions": lab_permissions,
+        "ver": token_version,
         "type": "access"
     }
     

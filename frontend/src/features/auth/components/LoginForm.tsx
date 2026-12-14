@@ -1,35 +1,41 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useCallback, useRef, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { isAxiosError } from "axios";
 import { 
-  Loader2, AlertTriangle, ArrowRight, ArrowLeft, 
+  HeartPulse, AlertTriangle, ArrowRight, ArrowLeft,
   ShieldCheck, Lock, Eye, EyeOff, 
   Smartphone
 } from "lucide-react";
 
 import { useAuthStore } from "@/store/useAuthStore";
 import { authService } from "../api/auth.service";
+import type { AuthTokenResponse } from "../api/auth.service";
+import { GoogleSignInButton } from "./GoogleSignInButton";
+import { PhoneCountrySelector } from "./PhoneCountrySelector";
 import { combinedLoginSchema, LoginWizardValues } from "../schemas/login.schema";
 import { toast } from "@/lib/toast";
-
-// Market-ready, scalable country codes array
-const countryCodes = [
-  { code: '+91', flag: '🇮🇳', name: 'India' },
-  { code: '+1', flag: '🇺🇸', name: 'United States' },
-  { code: '+44', flag: '🇬🇧', name: 'United Kingdom' },
-  { code: '+61', flag: '🇦🇺', name: 'Australia' },
-  { code: '+971', flag: '🇦🇪', name: 'UAE' },
-];
-
+import { defaultPhoneCountry, parseNationalPhoneNumber, type PhoneCountryOption } from "@/lib/phone";
 // 🛡️ Safe Error Parsing for FastAPI (Handles 422 Arrays and 401 Strings)
-const parseApiError = (error: any, fallback: string) => {
-  const detail = error.response?.data?.detail;
+const parseApiError = (error: unknown, fallback: string) => {
+  if (!isAxiosError(error)) return fallback;
+  const data = error.response?.data as { detail?: unknown } | undefined;
+  const detail = data?.detail;
   if (typeof detail === "string") return detail;
-  if (Array.isArray(detail) && detail.length > 0 && detail[0].msg) return detail[0].msg;
+  if (
+    Array.isArray(detail) &&
+    detail.length > 0 &&
+    typeof detail[0] === "object" &&
+    detail[0] !== null &&
+    "msg" in detail[0] &&
+    typeof detail[0].msg === "string"
+  ) {
+    return detail[0].msg;
+  }
   return fallback;
 };
 
@@ -44,9 +50,8 @@ export function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   
   // Custom Dropdown State
-  const [isOpen, setIsOpen] = useState(false);
-  const [selectedCountry, setSelectedCountry] = useState(countryCodes[0]);
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [selectedCountry, setSelectedCountry] = useState<PhoneCountryOption>(defaultPhoneCountry);
+  const googleLoginInFlightRef = useRef(false);
   
   // Security State (Matches backend LoginOTPResponse)
   const [verificationToken, setVerificationToken] = useState("");
@@ -56,31 +61,33 @@ export function LoginForm() {
     handleSubmit,
     trigger,
     getValues,
-    watch,
+    control,
     formState: { errors },
   } = useForm<LoginWizardValues>({
     resolver: zodResolver(combinedLoginSchema),
     mode: "onChange",
   });
 
-  // Close dropdown when clicking outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  const watchedMobile = watch("mobile");
-  const watchedPassword = watch("password");
-  const watchedOtp = watch("mobile_otp");
+  const watchedMobile = useWatch({ control, name: "mobile" });
+  const watchedPassword = useWatch({ control, name: "password" });
+  const watchedOtp = useWatch({ control, name: "mobile_otp" });
 
   // Step 1 is valid only if BOTH mobile and password are provided without errors
   const isStep1Valid = !!watchedMobile && !!watchedPassword && !errors.mobile && !errors.password;
   const isStep2Valid = watchedOtp?.length === 6 && !errors.mobile_otp;
+
+  const finishSignIn = useCallback((response: AuthTokenResponse) => {
+    const token = response.access_token;
+    const defaultLabId = response.user.default_lab_id || null;
+    setAuth(token, defaultLabId, response.user);
+
+    if (defaultLabId) {
+      router.push("/intakes");
+    } else {
+      toast.success("Please register or join your LabSpace.");
+      router.push("/onboarding");
+    }
+  }, [router, setAuth]);
 
   // ==========================================
   // STEP 1: REQUEST OTP
@@ -93,22 +100,25 @@ export function LoginForm() {
     const isPasswordValid = await trigger("password");
     if (!isMobileValid || !isPasswordValid) return;
 
+    const fullMobile = parseNationalPhoneNumber(
+      getValues("mobile").trim(),
+      selectedCountry.country,
+    );
+    if (!fullMobile) {
+      setAuthError(`Enter a valid ${selectedCountry.name} mobile number.`);
+      return;
+    }
+
     setIsLoading(true);
     try {
-      const rawMobile = getValues("mobile");
       const password = getValues("password"); // Get actual password from form
-      
-      // 🚀 Combine dropdown code with the inputted number
-      const fullMobile = `${selectedCountry.code}${rawMobile.trim()}`;
-      
       const response = await authService.requestLoginOtp({ mobile: fullMobile, password });
       
       // Store the cryptographic state token returned from backend
       setVerificationToken(response.mobile_verification_token);
       setCurrentStep(2);
-    } catch (error: any) {
-      // setAuthError(parseApiError(error, "Could not verify your credentials."));
-      setAuthError("Could not verify your credentials.");
+    } catch (error: unknown) {
+      setAuthError(parseApiError(error, "Could not verify your credentials."));
     } finally {
       setIsLoading(false);
     }
@@ -119,44 +129,44 @@ export function LoginForm() {
   // ==========================================
   const onSubmitFinal = async (data: LoginWizardValues) => {
     setAuthError(null);
+    const fullMobile = parseNationalPhoneNumber(data.mobile.trim(), selectedCountry.country);
+    if (!fullMobile) {
+      setAuthError(`Enter a valid ${selectedCountry.name} mobile number.`);
+      return;
+    }
     setIsLoading(true);
 
     try {
-      // 🚀 Combine dropdown code with the inputted number for the final verification
-      const fullMobile = `${selectedCountry.code}${data.mobile.trim()}`;
-
       const response = await authService.verifyLoginOtp({
         mobile: fullMobile,
         mobile_otp: data.mobile_otp as string,
         mobile_verification_token: verificationToken,
       });
       
-      // Extract the JWT and User Profile from the `Token` response
-      const token = response.access_token;
-      const defaultLab = response.user?.default_lab || null;
-      const userData = response.user;
+      finishSignIn(response);
 
-      // Hydrate Zustand state immediately
-      setAuth(token, defaultLab, userData);
-      
-      // Route transition (AuthGuard will handle the final destination automatically)
-      if (defaultLab && token) {
-        router.push("/intakes");
-      }
-      else if (!defaultLab && token) {
-        toast.success("Please Register Your Lab.");
-        router.push('/onboarding')
-      } 
-      else {
-        router.push('/login')
-      }
-
-    } catch (error: any) {
+    } catch (error: unknown) {
       setAuthError(parseApiError(error, "Invalid or expired OTP. Please try again."));
     } finally {
       setIsLoading(false);
     }
   };
+
+  const handleGoogleCredential = useCallback(async (credential: string) => {
+    if (googleLoginInFlightRef.current) return;
+    googleLoginInFlightRef.current = true;
+    setAuthError(null);
+    setIsLoading(true);
+    try {
+      const response = await authService.googleSignIn(credential);
+      finishSignIn(response);
+    } catch (error: unknown) {
+      setAuthError(parseApiError(error, "Google sign-in failed. Please try again."));
+    } finally {
+      setIsLoading(false);
+      googleLoginInFlightRef.current = false;
+    }
+  }, [finishSignIn]);
 
   return (
     <div className="w-full bg-white p-8 shadow-xl shadow-slate-200/50 rounded-3xl border border-slate-100">
@@ -195,65 +205,18 @@ export function LoginForm() {
                 <Smartphone className="h-5 w-5 text-slate-400" />
               </div>
               {/* Custom Dropdown Container */}
-              <div ref={dropdownRef} className="relative flex">
-                <button
-                  type="button"
-                  aria-haspopup="listbox"
-                  aria-expanded={isOpen}
-                  onClick={() => setIsOpen(!isOpen)}
-                  className="flex items-center gap-2 h-full py-3 pl-3 pr-2 bg-slate-50/50 rounded-l-xl border-r border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-100 transition-colors focus:outline-none"
-                >
-                  <span aria-hidden="true">{selectedCountry.flag}</span>
-                  <span className="text-slate-600">({selectedCountry.code})</span>
-                  
-                  <svg
-                    className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                  </svg>
-                </button>
-
-                {/* Dropdown Menu */}
-                {isOpen && (
-                  <div className="absolute top-full left-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-xl z-50 overflow-hidden py-1.5 animate-in fade-in zoom-in-95 duration-100">
-                    <ul role="listbox" className="max-h-60 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-200">
-                      {countryCodes.map((country, index) => (
-                        <li key={index} role="option" aria-selected={selectedCountry.code === country.code}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedCountry(country);
-                              setIsOpen(false);
-                            }}
-                            className={`w-full flex items-center justify-between px-3.5 py-2.5 text-sm transition-colors ${
-                              selectedCountry.code === country.code
-                                ? "bg-teal-50 text-teal-700 font-semibold border-l-2 border-teal-500" 
-                                : "text-slate-600 hover:bg-teal-50 hover:text-teal-700 border-l-2 border-transparent"
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5">
-                              <span className="text-base" aria-hidden="true">{country.flag}</span>
-                              <span>{country.name}</span>
-                            </div>
-                            <span className="text-slate-400 font-mono text-xs">
-                              {country.code}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
+              <PhoneCountrySelector
+                value={selectedCountry}
+                onChange={setSelectedCountry}
+                disabled={isLoading}
+              />
 
               {/* Number Input */}
               <input
                 id="mobile"
                 {...register("mobile")}
                 type="tel"
+                inputMode="tel"
                 autoComplete="tel"
                 className="w-full px-4 py-3 bg-transparent rounded-r-xl text-sm text-slate-900 placeholder:text-slate-400 outline-none"
                 placeholder="9876543210"
@@ -274,7 +237,7 @@ export function LoginForm() {
                 Password
               </label>
               <Link href="/forgot-password" className="text-[11px] font-bold text-teal-600 hover:text-teal-700 transition-colors">
-                Forgot password?
+                Forgot Password?
               </Link>
             </div>
             <div className="relative">
@@ -308,9 +271,15 @@ export function LoginForm() {
             disabled={isLoading || !isStep1Valid}
             className="w-full flex items-center justify-center gap-2 py-3.5 px-4 bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm rounded-xl transition-all shadow-lg shadow-teal-500/30 disabled:opacity-50 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed mt-2 group"
           >
-            {isLoading ? <Loader2 className="animate-spin" size={18} /> : "Get OTP on Registered Email"}
+            {isLoading ? <HeartPulse className="animate-pulse" size={18} aria-hidden="true" /> : "Get OTP on Registered Email"}
             {!isLoading && isStep1Valid && <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />}
           </button>
+          <div className="flex items-center gap-3 py-1" aria-hidden="true">
+            <div className="h-px flex-1 bg-slate-200" />
+            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">or</span>
+            <div className="h-px flex-1 bg-slate-200" />
+          </div>
+          <GoogleSignInButton disabled={isLoading} onCredential={handleGoogleCredential} />
         </div>
 
         {/* ================= STEP 2: OTP ================= */}
@@ -358,7 +327,7 @@ export function LoginForm() {
               className="w-2/3 flex items-center justify-center gap-2 py-3.5 px-4 bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm rounded-xl transition-all shadow-lg shadow-teal-500/30 disabled:opacity-50 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed"
             >
               {isLoading ? (
-                <><Loader2 className="animate-spin" size={18} /> Verifying...</>
+                <><HeartPulse className="animate-pulse" size={18} aria-hidden="true" /> Verifying…</>
               ) : "Verify & Sign In"}
             </button>
           </div>

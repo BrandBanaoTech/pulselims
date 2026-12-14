@@ -22,6 +22,7 @@ class Lab(Base):
     website = Column(String(255), nullable=True)
     report_header_text = Column(String(500), nullable=True)
     report_footer_text = Column(Text, nullable=True)
+    report_template_settings = Column(JSON, nullable=True, default=dict)
     
     # --- LEGAL COMPLIANCE FIELDS ---
     director_name = Column(String(150), nullable=True)
@@ -86,6 +87,11 @@ class LabTest(Base):
 
     # Relationships
     master_test = relationship("MasterCatalogTest")
+    parameter_overrides = relationship(
+        "LabTestParameterOverride",
+        back_populates="lab_test",
+        cascade="all, delete-orphan",
+    )
     
     # Optional: Add relationship back to the Lab model for easier ORM traversal
     lab = relationship("Lab", back_populates="tests")
@@ -97,6 +103,79 @@ class LabTest(Base):
     @property
     def pdf_result_fields(self):
         return self.master_test.pdf_result_fields if self.master_test else []
+
+    @property
+    def parameters(self):
+        if not self.master_test:
+            return []
+
+        overrides = {
+            override.master_parameter_id: override
+            for override in self.parameter_overrides
+        }
+        resolved = []
+        for parameter in self.master_test.parameters:
+            override = overrides.get(parameter.id)
+            resolved.append(
+                {
+                    "id": parameter.id,
+                    "master_parameter_id": parameter.id,
+                    "name": parameter.name,
+                    "unit": (
+                        override.unit
+                        if override and override.unit is not None
+                        else parameter.unit
+                    ),
+                    "lab_unit": override.unit if override else None,
+                    "reference_value": (
+                        override.reference_value
+                        if override and override.reference_value is not None
+                        else parameter.reference_value
+                    ),
+                    "lab_reference_value": (
+                        override.reference_value if override else None
+                    ),
+                    "reference_low": (
+                        override.reference_low
+                        if override and override.reference_low is not None
+                        else parameter.reference_low
+                    ),
+                    "lab_reference_low": (
+                        override.reference_low if override else None
+                    ),
+                    "reference_high": (
+                        override.reference_high
+                        if override and override.reference_high is not None
+                        else parameter.reference_high
+                    ),
+                    "lab_reference_high": (
+                        override.reference_high if override else None
+                    ),
+                    "is_active": override.is_active if override else True,
+                    "value_type": parameter.value_type,
+                    "is_required": parameter.is_required,
+                    "display_order": parameter.display_order,
+                }
+            )
+        return resolved
+
+
+# class LabTestParameter(Base):
+#     __tablename__ = "lab_test_parameters"
+
+#     id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+#     lab_test_id = Column(Uuid(as_uuid=True), ForeignKey("lab_tests.id", ondelete="CASCADE"), nullable=False, index=True)
+    
+#     name = Column(String, nullable=False)
+#     unit = Column(String, nullable=True)
+#     reference_value = Column(String, nullable=True)
+#     is_active = Column(Boolean, default=True, index=True)
+
+#     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+#     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+#     # Relationships
+#     lab_test = relationship("LabTest", back_populates="testparameters")
 
 
 class DailyStats(Base):

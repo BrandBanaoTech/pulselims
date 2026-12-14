@@ -3,7 +3,7 @@ from enum import Enum as PyEnum
 from datetime import datetime, timezone
 from sqlalchemy import (
     Column, String, Text, Uuid, JSON, Boolean, ForeignKey, UniqueConstraint, Index,
-    Enum, Numeric, DateTime
+    Enum,     Numeric, DateTime, Integer
 )
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
@@ -58,3 +58,37 @@ class MasterCatalogTest(Base):
 
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    parameters = relationship(
+        "MasterCatalogParameter",
+        back_populates="master_test",
+        cascade="all, delete-orphan",
+        order_by="MasterCatalogParameter.display_order",
+    )
+
+
+class MasterCatalogParameter(Base):
+    __tablename__ = "master_catalog_parameters"
+
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    master_test_id = Column(
+        Uuid(as_uuid=True),
+        ForeignKey("master_catalog_tests.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name = Column(String(150), nullable=False)
+    unit = Column(String(50), nullable=True)
+    reference_value = Column(String(100), nullable=True)
+    reference_low = Column(Numeric(12, 4), nullable=True)
+    reference_high = Column(Numeric(12, 4), nullable=True)
+    value_type = Column(String(16), nullable=False, default="numeric")
+    is_required = Column(Boolean, nullable=False, default=True)
+    display_order = Column(Integer, nullable=False, default=0)
+
+    master_test = relationship("MasterCatalogTest", back_populates="parameters")
+
+    __table_args__ = (
+        UniqueConstraint("master_test_id", "name", name="uq_master_parameter_name"),
+        Index("ix_master_parameter_test_order", "master_test_id", "display_order"),
+    )

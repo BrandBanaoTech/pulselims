@@ -5,7 +5,7 @@ import { DashboardShell } from "@/features/dashboard/components/DashboardShell";
 import { ToastProvider } from "@/features/toast/components/ToastProvider";
 
 export const metadata: Metadata = {
-  title: "Clinical Workspace | PulseLIMS",
+  title: "Clinical LabSpace | PulseLIMS",
   description: "Enterprise Laboratory Information Management System",
 };
 

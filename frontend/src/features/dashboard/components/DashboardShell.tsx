@@ -1,207 +1,247 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore, useCallback } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { 
-  Users, FlaskConical, Settings, X, LogOut, LayoutDashboard, 
-  HeartPulse, Plus, ShieldCheck, History, Menu, FileText, 
-  ListPlus, ChevronDown, PanelLeftClose, ChevronRight,
-  Building2,
-  ShieldAlert
+import dynamic from "next/dynamic";
+import {
+  Settings,
+  X,
+  LogOut,
+  LayoutDashboard,
+  HeartPulse,
+  Archive,
+  Menu,
+  ListPlus,
+  PanelLeftClose,
+  ChevronRight,
+  CreditCard,
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
+import { authService } from "@/features/auth/api/auth.service";
+import { toast } from "@/lib/toast";
+import type { LabAssistantLocaleId } from "./assistant-locales";
+import type { LabAssistantCopy } from "./assistant-types";
 
-// ==========================================
-// CLINICAL NAVIGATION SCHEMA
-// ==========================================
-const MAIN_NAV = [
-  { 
-    name: "Patient Intakes", 
-    href: "/intakes", 
-    icon: ListPlus, 
-    exact: false,
-    // subOptions: [
-      //   { name: "New Registration", href: "/dashboard/intake", icon: Plus },
-      //   { name: "Patient Directory", href: "/dashboard/patients", icon: FileText },
-      //   { name: "Clinical History", href: "/dashboard/history", icon: History },
-      // ]
-    },
-  // { name: "Clinical Overview", href: "/dashboard", icon: LayoutDashboard, exact: true },
-  // { name: "Test Dictionary", href: "/dashboard/tests", icon: FlaskConical, exact: false },
-];
+const LabAssistantPanel = dynamic(() => import("./LabAssistantPanel"), {
+  ssr: false,
+});
 
-const BOTTOM_NAV = [
-  { 
-    name: "Labspace Settings", 
-    href: "/settings", 
-    icon: Settings, 
-    // exact: false,
-    // Adding subOptions automatically makes it a hover-flyout when collapsed!
-    // subOptions: [
-    //   { name: "Lab Profile", href: "/dashboard/settings", icon: Building2 },
-    //   { name: "Test Dictionary", href: "/dashboard/settings", icon: FlaskConical },
-    // ]
+const SIDEBAR_PREFERENCE_KEY = "lims_sidebar_collapsed";
+const subscribeToSidebarPreference = (onChange: () => void) => {
+  window.addEventListener("storage", onChange);
+  window.addEventListener("lims-sidebar-preference-change", onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener("lims-sidebar-preference-change", onChange);
+  };
+};
+const getSidebarPreference = () =>
+  localStorage.getItem(SIDEBAR_PREFERENCE_KEY) === "true";
+const getServerSidebarPreference = () => false;
+
+type NavigationItem = {
+  name: string;
+  href: string;
+  icon: typeof ListPlus;
+  exact?: boolean;
+  prefetch?: boolean;
+};
+
+type AssistantLauncherCopy = Pick<LabAssistantCopy, "buttonLabel" | "agentName">;
+
+const MAIN_NAV: NavigationItem[] = [
+  {
+    name: "Patient Intakes",
+    href: "/intakes",
+    icon: ListPlus,
+  },
+  {
+    name: "Archive Intakes",
+    href: "/history",
+    icon: Archive,
+    exact: true,
   },
 ];
+
+const ANALYTICS_NAV: NavigationItem = {
+  name: "Lab Analytics",
+  href: "/dashboard",
+  icon: LayoutDashboard,
+  exact: true,
+  prefetch: false,
+};
+
+const SETTINGS_NAV: NavigationItem = {
+  name: "Settings",
+  href: "/settings",
+  icon: Settings,
+  prefetch: false,
+};
+
+const BILLING_NAV: NavigationItem = {
+  name: "Billing",
+  href: "/billing",
+  icon: CreditCard,
+  exact: true,
+  prefetch: false,
+};
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout } = useAuthStore();
+  const canViewIntakes = useAuthStore((state) => state.hasPermission("view_intakes"));
 
-  console.log(user?.logo_url);
-  
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
-  const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
-  const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
-  const [mounted, setMounted] = useState(false);
+  const isCollapsed = useSyncExternalStore(
+    subscribeToSidebarPreference,
+    getSidebarPreference,
+    getServerSidebarPreference,
+  );
+  const [isAssistantOpen, setIsAssistantOpen] = useState(false);
+  const [assistantLocale, setAssistantLocale] = useState<LabAssistantLocaleId>("en");
+  const [assistantLauncherCopy, setAssistantLauncherCopy] = useState<AssistantLauncherCopy>({
+    buttonLabel: "Need Help?",
+    agentName: "Lab Workflow Agent",
+  });
+  const assistantTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const mobileMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const mobileNavigationRef = useRef<HTMLElement | null>(null);
+  const handleAssistantLocaleChange = useCallback(
+    (locale: LabAssistantLocaleId, copy: AssistantLauncherCopy) => {
+      setAssistantLocale(locale);
+      setAssistantLauncherCopy(copy);
+    },
+    [],
+  );
 
-  // Initialize UI State
   useEffect(() => {
-    setMounted(true);
-    const stored = localStorage.getItem("lims_sidebar_collapsed");
-    if (stored === "true") setIsCollapsed(true);
-  }, []);
+    const previousOverflow = document.body.style.overflow;
+    if (isMobileSidebarOpen || isAssistantOpen) document.body.style.overflow = "hidden";
+    else document.body.style.overflow = previousOverflow;
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isAssistantOpen, isMobileSidebarOpen]);
 
-  // Auto-close mobile drawer on route change
   useEffect(() => {
-    setIsMobileSidebarOpen(false);
-  }, [pathname]);
+    if (!isMobileSidebarOpen) return;
 
-  // Prevent background scroll on mobile drawer open
-  useEffect(() => {
-    if (isMobileSidebarOpen) document.body.style.overflow = 'hidden';
-    else document.body.style.overflow = 'unset';
-    return () => { document.body.style.overflow = 'unset'; };
+    const navigation = mobileNavigationRef.current;
+    const focusable = navigation?.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    );
+    focusable?.[0]?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsMobileSidebarOpen(false);
+        window.requestAnimationFrame(() => mobileMenuTriggerRef.current?.focus());
+        return;
+      }
+
+      if (event.key !== "Tab" || !focusable?.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
   }, [isMobileSidebarOpen]);
 
-  // Sidebar Controls
   const toggleSidebar = () => {
     const newState = !isCollapsed;
-    setIsCollapsed(newState);
-    localStorage.setItem("lims_sidebar_collapsed", String(newState));
-    if (newState) setExpandedMenus([]); // Auto-close accordions when collapsing
+    localStorage.setItem(SIDEBAR_PREFERENCE_KEY, String(newState));
+    window.dispatchEvent(new Event("lims-sidebar-preference-change"));
   };
 
-  const toggleSubMenu = (name: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    if (isCollapsed) return;
-    setExpandedMenus(prev => 
-      prev.includes(name) ? prev.filter(m => m !== name) : [...prev, name]
-    );
+  const openAssistant = (trigger: HTMLButtonElement | null) => {
+    assistantTriggerRef.current = trigger;
+    setIsMobileSidebarOpen(false);
+    setIsAssistantOpen(true);
   };
 
-  const handleLogout = () => {
+  const closeAssistant = () => {
+    setIsAssistantOpen(false);
+    window.requestAnimationFrame(() => {
+      if (assistantTriggerRef.current?.isConnected) assistantTriggerRef.current.focus();
+    });
+  };
+
+  const handleLogout = async () => {
+    try {
+      await authService.logout();
+    } catch {
+      toast.error("Session revocation failed", "Your browser session will end, but other active sessions may remain valid.");
+    }
     logout();
     router.replace("/login");
   };
 
-  const currentWorkspaceName = user?.default_lab || "Diagnostic Hub";
+  const currentWorkspaceName = user?.default_lab?.trim() || "Diagnostic Hub";
 
-  // =========================================================
-  // REUSABLE NAVIGATION ITEM RENDERER (PREMIUM UX)
-  // =========================================================
-  const renderNavItem = (item: any) => {
-    const hasSub = !!item.subOptions;
-    const isSubExpanded = expandedMenus.includes(item.name);
-    const isActive = item.exact 
-      ? pathname === item.href 
-      : pathname.startsWith(item.href) || (hasSub && item.subOptions?.some((s: any) => pathname.startsWith(s.href)));
+  const renderNavItem = (item: NavigationItem, collapsed = isCollapsed) => {
+    const isActive = item.exact
+      ? pathname === item.href
+      : pathname === item.href || pathname.startsWith(`${item.href}/`);
     const Icon = item.icon;
 
     return (
       <div key={item.name} className="relative group">
         <Link
-          href={hasSub && !isCollapsed ? "#" : item.href}
-          onClick={(e) => hasSub && !isCollapsed && toggleSubMenu(item.name, e)}
-          className={`flex items-center ${isCollapsed ? 'justify-center' : 'justify-between'} p-3 rounded-xl transition-all duration-200 outline-none ${
-            isActive 
-              ? 'bg-teal-900 shadow-md shadow-teal-900/10' 
-              : 'hover:bg-slate-100/80 active:bg-slate-200/60'
+          href={item.href}
+          prefetch={item.prefetch}
+          onNavigate={() => {
+            setIsMobileSidebarOpen(false);
+            setIsAssistantOpen(false);
+          }}
+          aria-label={item.name}
+          aria-current={isActive ? "page" : undefined}
+          title={collapsed ? item.name : undefined}
+          className={`flex min-h-12 items-center rounded-xl p-3 outline-none transition-colors duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2 ${
+            collapsed ? "justify-center" : "justify-start"
+          } ${
+            isActive
+              ? "bg-teal-900 shadow-md shadow-teal-900/10"
+              : "hover:bg-slate-100/80 active:bg-slate-200/60"
           }`}
         >
-          <div className={`flex items-center ${isCollapsed ? 'justify-center w-full' : 'gap-3'}`}>
-            <Icon 
-              size={18} 
-              strokeWidth={isActive ? 2.5 : 2} 
+          <div className={`flex min-w-0 items-center ${collapsed ? "justify-center" : "gap-3"}`}>
+            <Icon
+              size={18}
+              strokeWidth={isActive ? 2.5 : 2}
+              aria-hidden="true"
               className={`shrink-0 transition-colors duration-200 ${
-                isActive ? 'text-teal-400' : 'text-slate-500 group-hover:text-slate-800'
-              }`} 
+                isActive ? "text-teal-400" : "text-slate-500 group-hover:text-slate-800"
+              }`}
             />
-            {!isCollapsed && (
-              <span className={`text-sm font-semibold truncate ${isActive ? 'text-white' : 'text-slate-700 group-hover:text-slate-900'}`}>
+            {!collapsed && (
+              <span className={`truncate text-sm font-semibold ${isActive ? "text-white" : "text-slate-700 group-hover:text-slate-900"}`}>
                 {item.name}
               </span>
             )}
           </div>
-          {hasSub && !isCollapsed && (
-            <ChevronDown size={14} strokeWidth={2.5} className={`transition-transform duration-200 ${
-              isActive ? 'text-slate-400' : 'text-slate-400'
-            } ${isSubExpanded ? 'rotate-180' : ''}`} />
-          )}
         </Link>
 
-        {/* EXPANDED ACCORDION (Desktop Open) */}
-        {hasSub && !isCollapsed && isSubExpanded && (
-          <div className="mt-1 ml-4 pl-4 border-l-2 border-slate-100 space-y-0.5 animate-in slide-in-from-top-2 duration-300">
-            {item.subOptions.map((sub: any) => {
-              const isSubActive = pathname === sub.href;
-              return (
-                <Link
-                  key={sub.name}
-                  href={sub.href}
-                  className={`flex items-center gap-2.5 py-2 px-3 text-xs font-semibold rounded-lg transition-all duration-200 ${
-                    isSubActive 
-                      ? 'text-teal-700 bg-teal-50/80 shadow-sm' 
-                      : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/80'
-                  }`}
-                >
-                  <sub.icon size={14} className={isSubActive ? "text-teal-600" : "text-slate-400"} />
-                  {sub.name}
-                </Link>
-              );
-            })}
-          </div>
-        )}
-
-        {/* COLLAPSED FLYOUT / TOOLTIP (SaaS Style Hover) */}
-        {isCollapsed && (
-          <div className="absolute left-[calc(100%+12px)] top-1/2 -translate-y-1/2 hidden group-hover:flex items-start z-[100] pointer-events-none group-hover:pointer-events-auto">
-            {/* Invisible hover bridge */}
-            <div className="absolute -left-4 top-0 w-4 h-full bg-transparent"></div>
-            
-            <div className="bg-slate-900/95 backdrop-blur-md text-white rounded-xl shadow-xl py-2 min-w-[200px] border border-slate-800 animate-in fade-in zoom-in-95 duration-200 relative">
-              {/* Flyout Arrow/Caret */}
-              <div className="absolute top-1/2 -left-1.5 -translate-y-1/2 w-3 h-3 bg-slate-900/95 border-l border-b border-slate-800 rotate-45"></div>
-              
-              <div className="px-3 pb-1 border-b border-slate-800/50 mb-1">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{item.name}</p>
-              </div>
-              
-              {hasSub ? (
-                <div className="space-y-0.5 px-1.5 relative z-10">
-                  {item.subOptions.map((sub: any) => (
-                    <Link
-                      key={sub.name}
-                      href={sub.href}
-                      className="flex items-center gap-2.5 py-2 px-2.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 rounded-lg transition-colors"
-                    >
-                      <sub.icon size={14} className="text-slate-400" /> {sub.name}
-                    </Link>
-                  ))}
-                </div>
-              ) : (
-                <div className="px-3 py-1 text-xs font-medium text-slate-300 relative z-10">Click to view {item.name.toLowerCase()}</div>
-              )}
-            </div>
-          </div>
+        {collapsed && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-[calc(100%+12px)] top-1/2 z-[100] hidden -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white shadow-xl group-hover:block group-focus-within:block"
+          >
+            {item.name}
+          </span>
         )}
       </div>
     );
   };
-
-  if (!mounted) return null;
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row text-slate-900 font-sans">
@@ -209,13 +249,20 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       {/* ========================================================= */}
       {/* 1. MOBILE DRAWER OVERLAY (Hidden on md+)                  */}
       {/* ========================================================= */}
-      <div className={`fixed inset-0 z-50 md:hidden transition-all duration-300 ${isMobileSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+      <div
+        aria-hidden={!isMobileSidebarOpen}
+        inert={!isMobileSidebarOpen}
+        className={`fixed inset-0 z-50 md:hidden print:hidden transition-all duration-300 ${isMobileSidebarOpen ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      >
         <div 
           className={`fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity duration-300 ${isMobileSidebarOpen ? 'opacity-100' : 'opacity-0'}`} 
-          onClick={() => setIsMobileSidebarOpen(false)}
+          onClick={() => {
+            setIsMobileSidebarOpen(false);
+            window.requestAnimationFrame(() => mobileMenuTriggerRef.current?.focus());
+          }}
         />
         
-        <aside className={`fixed inset-y-0 left-0 w-[280px] bg-white flex flex-col p-6 justify-between transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] shadow-2xl ${isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <aside ref={mobileNavigationRef} id="mobile-navigation" role="dialog" aria-modal="true" aria-label="Mobile workspace navigation" className={`fixed inset-y-0 left-0 w-[280px] bg-white flex flex-col p-6 justify-between transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] shadow-2xl motion-reduce:transition-none ${isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
           <div className="space-y-8 overflow-y-auto no-scrollbar">
             
             <div className="flex items-center justify-between gap-3">
@@ -228,19 +275,24 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 </div>
                 )}
                 <div className="min-w-0">
-                  <h1 className="text-sm font-extrabold tracking-tight text-slate-900 truncate">{currentWorkspaceName}</h1>
+                  <p className="text-sm font-extrabold tracking-tight text-slate-900 truncate">{currentWorkspaceName}</p>
                   <p className="text-[10px] text-slate-400 mt-0.5 font-bold tracking-wider">PulseLIMS</p>
                 </div>
               </div>
-              <button onClick={() => setIsMobileSidebarOpen(false)} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-colors outline-none">
+              <button onClick={() => {
+                setIsMobileSidebarOpen(false);
+                window.requestAnimationFrame(() => mobileMenuTriggerRef.current?.focus());
+              }} aria-label="Close navigation" className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-colors outline-none">
                 <X size={20} />
               </button>
             </div>
 
-            <nav className="space-y-1">
-              {MAIN_NAV.map(renderNavItem)}
-              <div className="h-px bg-slate-200/60 my-4 mx-2" />
-              {BOTTOM_NAV.map(renderNavItem)}
+            <nav aria-label="Workspace links" className="space-y-1.5">
+              {MAIN_NAV.map((item) => renderNavItem(item, false))}
+              <div className="my-3 mx-2 h-px bg-slate-200/60" />
+              {canViewIntakes && renderNavItem(ANALYTICS_NAV, false)}
+              {renderNavItem(SETTINGS_NAV, false)}
+              {renderNavItem(BILLING_NAV, false)}
             </nav>
           </div>
 
@@ -255,22 +307,24 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       {/* ========================================================= */}
       {/* 2. DESKTOP SIDEBAR (Scalable, Resizable, Top-Right Icon)  */}
       {/* ========================================================= */}
-      <aside 
-        className={`hidden md:flex flex-col bg-white border-r border-slate-200/80 h-screen sticky top-0 z-30 transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] shrink-0 shadow-[2px_0_12px_rgba(0,0,0,0.02)] relative
-          ${isCollapsed ? 'w-20' : 'w-[280px]'}
+      <aside
+        aria-label="Workspace navigation"
+        className={`hidden md:flex print:hidden flex-col bg-white border-r border-slate-200/80 h-screen sticky top-0 z-30 transition-[width] duration-200 ease-out motion-reduce:transition-none shrink-0 shadow-[2px_0_12px_rgba(0,0,0,0.02)] relative
+          ${isCollapsed ? 'w-[4.5rem]' : 'w-64'}
         `}
       >
         {/* PREMIUM FLOATING BORDER TOGGLE (TOP RIGHT) */}
         <button 
           onClick={toggleSidebar}
-          className="absolute -right-3.5 top-7 w-7 h-7 bg-white border border-slate-200 rounded-full shadow-md text-slate-400 hover:text-slate-900 hover:bg-slate-50 transition-all duration-200 z-[60] flex items-center justify-center outline-none"
+          aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          className="absolute -right-4 top-3 w-9 h-9 bg-white border border-slate-200 rounded-full shadow-md text-slate-500 hover:text-slate-900 hover:bg-slate-50 transition-colors z-[60] flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2"
           title={isCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
         >
           {isCollapsed ? <ChevronRight size={14} strokeWidth={2.5} /> : <PanelLeftClose size={14} strokeWidth={2.5} />}
         </button>
 
         {/* Brand Header */}
-        <div className={`h-20 flex items-center border-b border-slate-100 shrink-0 transition-all duration-300 ${isCollapsed ? 'justify-center px-0' : 'px-5'}`}>
+        <div className={`h-16 flex items-center border-b border-slate-100 shrink-0 ${isCollapsed ? 'justify-center px-0' : 'px-4'}`}>
           <div className="flex items-center gap-3 overflow-hidden">
             {user?.logo_url? (
               <div className="relative w-10 h-10 text-teal-400 rounded-xl overflow-hidden shrink-0 shadow-sm">
@@ -278,23 +332,20 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               </div>
             ):(
             <div className="p-2.5 bg-slate-900 text-teal-400 rounded-xl shadow-lg shrink-0">
-              <HeartPulse className="animate-pulse" size={20} />
+              <HeartPulse size={20} />
             </div>
             )}
             {!isCollapsed && (
               <div className="min-w-0 pr-2">
-                <h1 
-                    className="text-sm font-black tracking-tight text-slate-900 truncate bg-teal-800 to-teal-900 bg-clip-text text-transparent leading-snug" 
+                <p
+                    className="truncate text-sm font-black leading-snug tracking-tight text-teal-900"
                     title={currentWorkspaceName}
                   >
                   {currentWorkspaceName}
-                </h1>
+                </p>
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <p className="text-[9.5px] text-slate-400 font-bold tracking-widest uppercase">PulseLIMS</p>
-                  <span className="relative flex h-1.5 w-1.5 shrink-0 text-teal-800">
-                    <span className="absolute inline-flex h-full w-full rounded-full opacity-75 animate-ping ring-2 ring-current bg-current"></span>
-                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 ring-2 ring-current bg-current"></span>
-                  </span>
+                  <span aria-label="Workspace active" className="h-1.5 w-1.5 shrink-0 rounded-full bg-teal-700" />
                 </div>
                 {/* <p className="text-[10px] text-slate-400 mt-0.5 font-bold tracking-widest uppercase">PulseLIMS</p> */}
               </div>
@@ -307,15 +358,19 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           If collapsed, allow overflow so tooltips break out perfectly. 
           If expanded, allow scrolling for large menus and accordions. 
         */}
-        <div className={`flex-1 py-6 space-y-1 ${isCollapsed ? 'px-2 overflow-visible' : 'px-3 overflow-y-auto no-scrollbar'}`}>
-          {MAIN_NAV.map(renderNavItem)}
+        <div className={`flex-1 py-4 ${isCollapsed ? "overflow-visible px-2" : "overflow-y-auto px-3 no-scrollbar"}`}>
+          <nav aria-label="Operations links" className="space-y-1.5">
+            {MAIN_NAV.map((item) => renderNavItem(item))}
+          </nav>
         </div>
 
-        {/* Workspace Settings (Bottom Pinned) */}
-        <div className={`pb-5 shrink-0 ${isCollapsed ? 'px-2' : 'px-4'}`}>
-          <div className="mb-4">
-            {BOTTOM_NAV.map(renderNavItem)}
-          </div>
+        {/* Workspace tools (bottom pinned) */}
+        <div className={`pb-4 shrink-0 ${isCollapsed ? 'px-2' : 'px-3'}`}>
+          <nav aria-label="Workspace tools" className="mb-3 space-y-1.5">
+            {canViewIntakes && renderNavItem(ANALYTICS_NAV)}
+            {renderNavItem(SETTINGS_NAV)}
+            {renderNavItem(BILLING_NAV)}
+          </nav>
 
           {/* Premium User Profile Card */}
           <div className={`bg-slate-50 border border-slate-200/80 flex items-center transition-all duration-300 relative group/profile
@@ -352,29 +407,25 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       <div className="flex-1 flex flex-col min-w-0 min-h-screen transition-all duration-300 relative bg-[#F8FAFC]">
         
         {/* Mobile Top Header (Sticky) */}
-        <header className="md:hidden bg-white/80 backdrop-blur-xl border-b border-slate-200 px-5 py-4 sticky top-0 z-40 shadow-sm flex items-center justify-between gap-3">
+        <header className="md:hidden print:hidden bg-white/80 backdrop-blur-xl border-b border-slate-200 px-5 py-4 sticky top-0 z-40 shadow-sm flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
+              ref={mobileMenuTriggerRef}
               onClick={() => setIsMobileSidebarOpen(true)}
+              aria-label="Open navigation"
+              aria-expanded={isMobileSidebarOpen}
+              aria-controls="mobile-navigation"
               className="p-2 -ml-2 text-slate-600 hover:bg-slate-100 rounded-xl transition-colors outline-none"
             >
               <Menu size={24} />
             </button>
             <div className="flex items-center gap-2.5 min-w-0">
-              <HeartPulse className="text-teal-600 shrink-0" size={20} />
+              <HeartPulse className="text-teal-600 shrink-0" size={20} aria-hidden="true" />
               <div className="min-w-0">
                 <span className="text-sm font-extrabold text-slate-900 truncate block">{currentWorkspaceName}</span>
               </div>
             </div>
           </div>
-
-          <Link
-            href="/dashboard/intake"
-            className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold shadow-md transition-colors flex items-center gap-1.5 shrink-0"
-          >
-            <Plus size={14} strokeWidth={3} />
-            <span>Intake</span>
-          </Link>
         </header>
 
         {/* Page Content Injection */}
@@ -385,6 +436,31 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </main>
 
       </div>
+      <button
+        ref={assistantTriggerRef}
+        type="button"
+        onClick={(event) => openAssistant(event.currentTarget)}
+        aria-label={assistantLauncherCopy.buttonLabel}
+        aria-expanded={isAssistantOpen}
+        aria-controls="lab-ai-guide-panel"
+        aria-hidden={isAssistantOpen}
+        tabIndex={isAssistantOpen ? -1 : 0}
+        title={assistantLauncherCopy.buttonLabel}
+        className="fixed bottom-4 right-4 z-40 inline-flex min-h-11 max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-teal-200 bg-white/95 px-4 py-2.5 text-sm font-bold text-teal-950 shadow-lg shadow-slate-900/10 backdrop-blur transition hover:-translate-y-0.5 hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 print:hidden"
+      >
+        <span className="max-w-[40vw] truncate">{assistantLauncherCopy.buttonLabel}</span>
+        <span aria-hidden="true" className="h-1 w-1 shrink-0 rounded-full bg-teal-500" />
+        <span className="hidden max-w-28 truncate text-xs font-medium text-teal-800 lg:inline">
+          {assistantLauncherCopy.agentName}
+        </span>
+      </button>
+      {isAssistantOpen && (
+        <LabAssistantPanel
+          onClose={closeAssistant}
+          initialLocale={assistantLocale}
+          onLocaleChange={handleAssistantLocaleChange}
+        />
+      )}
     </div>
   );
 }

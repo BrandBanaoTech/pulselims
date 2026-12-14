@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { HeartPulse } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
+import { labService } from "@/features/labs/api/lab.service";
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -16,14 +17,14 @@ export function AuthGuard({ children, requireActiveLab = true }: AuthGuardProps)
   const router = useRouter();
   const pathname = usePathname();
   
-  const { token, activeLab, _hasHydrated } = useAuthStore();
+  const { token, activeLab, user, setActiveLab, _hasHydrated } = useAuthStore();
   const [isAuthorized, setIsAuthorized] = useState(false);
+  const [labCheckFailed, setLabCheckFailed] = useState(false);
+  const [verifiedLabKey, setVerifiedLabKey] = useState<string | null>(null);
 
   useEffect(() => {
-    // 1. Wait for LocalStorage to finish hydrating
     if (!_hasHydrated) return;
 
-    // 2. TOKEN CHECK: If no token exists, bounce to login
     if (!token) {
       if (pathname !== "/login") {
         router.replace("/login");
@@ -31,30 +32,81 @@ export function AuthGuard({ children, requireActiveLab = true }: AuthGuardProps)
       return;
     }
 
-    // 3. LAB CHECK: If route requires a lab, but none is selected, bounce to onboarding
-    if (requireActiveLab && !activeLab) {
-      if (pathname !== "/onboarding") {
-        router.replace("/onboarding");
+    if (activeLab && verifiedLabKey === `${token}:${activeLab}`) {
+      if (pathname === "/onboarding" && !requireActiveLab) {
+        router.replace("/intakes");
+        return;
       }
       return;
     }
 
-    // 4. ONBOARDING LOOP PREVENTION: If they have a lab and hit onboarding, send to dashboard
-    if (activeLab && pathname === "/onboarding" && !requireActiveLab) {
-      router.replace("/dashboard");
-      return;
-    }
+    let isCurrent = true;
 
-    // Passed memory validation!
-    setIsAuthorized(true);
+    const resolveWorkspace = async () => {
+      try {
+        const labs = await labService.getMyWorkspaces();
+        if (!isCurrent) return;
 
-  }, [token, activeLab, _hasHydrated, pathname, router, requireActiveLab]);
+        const selectedLab = labs.find((lab) => lab.id === activeLab)
+          ?? labs.find((lab) => lab.id === user?.default_lab_id)
+          ?? labs[0];
 
-  // Fast loading state only during initial hydration
-  if (!_hasHydrated || (!isAuthorized && token)) {
+        if (selectedLab) {
+          if (selectedLab.id !== activeLab) setActiveLab(selectedLab.id);
+          setVerifiedLabKey(`${token}:${selectedLab.id}`);
+          if (pathname === "/onboarding") {
+            router.replace("/intakes");
+            return;
+          }
+          setIsAuthorized(true);
+          return;
+        }
+
+        if (activeLab) setActiveLab("");
+        if (requireActiveLab && pathname !== "/onboarding") {
+          router.replace("/onboarding");
+          return;
+        }
+        setIsAuthorized(true);
+      } catch {
+        if (isCurrent) setLabCheckFailed(true);
+      }
+    };
+
+    void resolveWorkspace();
+    return () => {
+      isCurrent = false;
+    };
+  }, [
+    token,
+    activeLab,
+    verifiedLabKey,
+    user?.default_lab_id,
+    setActiveLab,
+    _hasHydrated,
+    pathname,
+    router,
+    requireActiveLab,
+  ]);
+
+  const isWorkspaceVerified =
+    !requireActiveLab || (Boolean(activeLab) && verifiedLabKey === `${token}:${activeLab}`);
+
+  if (!_hasHydrated || (!isAuthorized && token && !labCheckFailed) || (token && !isWorkspaceVerified && !labCheckFailed)) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 gap-4">
         <HeartPulse className="text-teal-600 animate-pulse" size={40} />
+      </div>
+    );
+  }
+
+  if (labCheckFailed) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 gap-4 text-slate-600">
+        <p>Unable to verify your LabSpace. Check your connection and try again.</p>
+        <button className="font-semibold text-teal-700" onClick={() => window.location.reload()}>
+          Retry
+        </button>
       </div>
     );
   }

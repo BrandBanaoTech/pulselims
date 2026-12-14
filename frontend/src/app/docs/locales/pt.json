@@ -1,0 +1,171 @@
+{
+  "metadata": {
+    "title": "Documentação",
+    "description": "Guias práticos de instalação e operação para admissão laboratorial, acompanhamento de espécimes, aprovações de relatórios, partilha protegida e verificações de lançamento.",
+    "openGraphTitle": "Documentação PulseLIMS",
+    "openGraphDescription": "Configure e opere LabFlow com guias práticos claros."
+  },
+  "navDocumentation": "Documentação",
+  "home": "Principal",
+  "hero": {
+    "eyebrow": "Documentação",
+    "title": "Um guia prático para executar o seu LabSpace",
+    "description": "Comece com as configurações do seu laboratório e, em seguida, siga uma ordem de admissão através de manipulação do espécime, aprovação do relatório e entrega.",
+    "tags": [
+      "Configuração do LabSpace",
+      "Monitorização do espécime",
+      "Governação do relatório",
+      "Controlos operacionais"
+    ]
+  },
+  "languagePicker": "Leia este guia em outro idioma",
+  "languageDraftLabel": "Rascunho",
+  "languageReviewNote": "Rascunho de tradução automática: ter um examinador de assunto de laboratório fluente verificar esta orientação antes de confiar nele.",
+  "contentsTitle": "Nesta página",
+  "sections": [
+    {
+      "id": "setup-lab",
+      "eyebrow": "01 · PULSEPRODONA",
+      "title": "Configurar o seu LabSpace",
+      "listType": "ordered",
+      "items": [
+        "Crie o LabSpace com uma conta de proprietário nomeada e uma senha forte e única.",
+        "Identidade de laboratório completa, contato, fuso horário, endereço, logotipo e configurações de relatório-template.",
+        "Convide funcionários e revisores com o menor acesso necessário para seu trabalho.",
+        "Use registros sintéticos para ensaiar LabFlow antes de inserir informações reais do paciente."
+      ],
+      "callout": {
+        "tone": "info",
+        "text": "Mantenha credenciais de produção e tokens de provedor de correio em um gerenciador de segredos aprovado. Não copiá-los em tickets, dados de exemplo ou neste guia."
+      }
+    },
+    {
+      "id": "configure-tests",
+      "eyebrow": "02 · Dicionário diagnóstico",
+      "title": "Configurar os detalhes do teste antes de relatar",
+      "paragraphs": [
+        "No Dicionário Diagnóstico, reveja cada teste e parâmetro utilizado pelo seu laboratório. Defina a unidade, o valor de referência ou o intervalo aplicáveis, o tipo de resultado, o estado requerido e o estado ativo de acordo com os procedimentos e o método do analisador aprovados pelo seu laboratório.",
+        "Não copie um intervalo genérico sem confirmar que é apropriado para o seu método e população de doentes. PulseLIMS registra as unidades configuradas e intervalos de referência com a versão de relatório para que um relatório mais antigo não mude silenciosamente quando o dicionário é editado mais tarde."
+      ],
+      "callout": {
+        "tone": "warning",
+        "text": "Se um relat?rio emitido estiver sem contexto, corrija a configura??o e crie uma retifica??o. Nunca edite uma vers?o emitida nem deduza uma unidade ou intervalo posteriormente."
+      }
+    },
+    {
+      "id": "register-intakes",
+      "eyebrow": "03 · Ingestão do paciente",
+      "title": "Registrar e atualizar uma entrada",
+      "paragraphs": [
+        "Abra Inges paciente e escolha New Intake. Confirmar detalhes do paciente, exames solicitados, encaminhamento clínico, prioridade e informações de pagamento antes de economizar. O número de adesão é o identificador confiável para etiquetas, buscas na fila e busca de relatórios.",
+        "Os detalhes da entrada podem ser corrigidos enquanto a ordem ainda está em estado operacional editável. Registros completados são somente leitura; use o processo de correção ou emenda suportado em vez de mudar um registro finalizado."
+      ]
+    },
+    {
+      "id": "track-specimens",
+      "eyebrow": "04 · Monitoramento do espécime",
+      "title": "Acompanhar a amostra em cada transferência",
+      "paragraphs": [
+        "Use o menu de ação de entrada para imprimir um rótulo de código de barras. Recolha de registros e recebimento quando eles acontecem, em seguida, mover a amostra através do processamento e verificação. O status deve dizer à próxima pessoa qual ação é esperada."
+      ],
+      "listType": "unordered",
+      "items": [
+        "Tempo de coleta e coleta",
+        "Recibo no laboratório",
+        "Propriedade de transformação",
+        "Verificação e conclusão"
+      ],
+      "afterList": [
+        "Se uma amostra for rejeitada, escolha a razão mais específica disponível e siga o procedimento de recolhimento do seu laboratório. Alertas de retorno são alertas operacionais, não avaliações de urgência clínica."
+      ]
+    },
+    {
+      "id": "report-lifecycle",
+      "eyebrow": "05 · Controlo do relatório",
+      "title": "Revisão, aprovação e divulgação de relatórios",
+      "cards": [
+        {
+          "title": "Rascunho",
+          "description": "Insira os resultados e notas específicas do relatório; salve as alterações no rascunho."
+        },
+        {
+          "title": "Revisado",
+          "description": "Um revisor registra que os resultados estão prontos para aprovação."
+        },
+        {
+          "title": "Aprovado",
+          "description": "Um aprovador autorizado aceita esta versão do relatório."
+        },
+        {
+          "title": "Lançado",
+          "description": "A versão torna-se imutável e pode ser impressa ou compartilhada."
+        }
+      ],
+      "afterList": [
+        "Cada versão tem uma história de auditoria com o ator e o tempo. Se um resultado liberado deve mudar, crie uma versão alterada que preserve o registro lançado e sua relação com os pais. Siga os procedimentos independentes de revisão e assinatura do seu laboratório."
+      ]
+    },
+    {
+      "id": "share-reports",
+      "eyebrow": "06 · Entrega",
+      "title": "Compartilhe relatórios com cuidado",
+      "paragraphs": [
+        "Apenas relatórios divulgados podem ser compartilhados. Confirme a autorização do paciente, selecione o paciente pretendido ou o médico de referência, e verifique o endereço do destinatário antes de criar um link protegido. As ligações expiram e podem ser revogadas pelo pessoal do laboratório.",
+        "O email fornece o código de acesso. WhatsApp abre uma mensagem controlada pelo usuário que contém apenas o link protegido; o código ainda é entregue ao destinatário por e-mail. Nunca envie conteúdo de relatório ou códigos de acesso em uma mensagem desprotegida."
+      ]
+    },
+    {
+      "id": "subscriptions",
+      "eyebrow": "07 · Planos e faturamento",
+      "title": "Solicitar um plano e aplicar um cupão",
+      "paragraphs": [
+        "Os planos publicados mostram preços mensais e anuais INR. Os proprietários LabSpace podem solicitar uma assinatura de Billing, validar um cupom elegível, e rever o valor descontado antes de enviar. Os pedidos permanecem pendentes até que um administrador verifique de forma independente o pagamento e registre o período de faturamento. Entre em contato com o administrador de faturamento para instruções de pagamento; PulseLIMS não coleta detalhes do cartão, gera faturas ou renova automaticamente as assinaturas.",
+        "Os preços do plano são instantâneos para cada solicitação; as edições do plano não reescrevem as solicitações existentes. Os códigos de cupons são verificados para ativação, expiração, elegibilidade do plano e limites de resgate no servidor. Mantenha as referências de pagamento livres de informações sensíveis do paciente."
+      ]
+    },
+    {
+      "id": "health-recovery",
+      "eyebrow": "08 · Operações",
+      "title": "Verificar a saúde e a recuperação dos serviços",
+      "endpoints": [
+        {
+          "path": "/health",
+          "description": "confirma que o processo API responde."
+        },
+        {
+          "path": "/health/ready",
+          "description": "Verifica a conectividade da base de dados."
+        }
+      ],
+      "paragraphs": [
+        "Uma resposta de prontidão não substitui o monitoramento do provedor de banco de dados, entrega de e-mail ou o frontend.",
+        "Crie backups usando o processo recomendado pelo provedor de banco de dados gerenciado e ensaie a restauração em um ambiente de estadiamento isolado. Verifique a integridade dos dados e o comportamento da aplicação após a restauração. Um trabalho de backup sem um ensaio de restauração bem sucedido não é um plano de recuperação testado."
+      ]
+    },
+    {
+      "id": "launch-checklist",
+      "eyebrow": "09 · Antes do lançamento",
+      "title": "Uma lista prática de lançamento",
+      "listType": "checklist",
+      "items": [
+        "Configure as origens HTTPS e a interface pública URL.",
+        "Registro de teste, recuperação de senha, admissão e liberação de relatório.",
+        "Confirme a entrega de correio e códigos de acesso protegidos.",
+        "Ensaiar restauração de backup na encenação.",
+        "Reveja permissões de funções com responsabilidades reais do pessoal.",
+        "Confirmar unidades de teste e intervalos de referência com o chumbo do laboratório.",
+        "Reveja os procedimentos de retenção, consentimento e resposta a incidentes.",
+        "Pessoal do comboio com registos sintéticos antes da utilização da produção."
+      ],
+      "callout": {
+        "tone": "info",
+        "text": "PulseLIMS não estabelece por si só certificação regulatória ou prontidão para a produção. Disponibiliza a conformidade qualificada e as partes interessadas nos laboratórios validam os requisitos específicos de implantação."
+      }
+    }
+  ],
+  "cta": {
+    "title": "Precisas de um ponto de partida?",
+    "description": "Crie um LabSpace e configure-o com sua equipe de laboratório.",
+    "button": "Criar um LabSpace"
+  }
+}

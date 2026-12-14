@@ -1,138 +1,162 @@
 "use client";
 
 import { Input } from "@/components/ui/Input";
-import { Activity, CreditCard, Dna, Droplets, FlaskConical, Loader2, Microscope, Phone, Receipt, Search, Tag, TestTubes, User, X, Edit3 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, CreditCard, Dna, Droplets, FlaskConical, HeartPulse, Microscope, Phone, Receipt, Search, Tag, TestTubes, User, X, Edit3 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { isAxiosError } from "axios";
 
 import { DiscountTypeEnum, GenderEnum, LabTest, PaymentMethodEnum, PaymentStatusEnum, PriorityEnum, intakeService } from "../api/intake.service";
+import type { IntakeUpdatePayload } from "../api/intake.service";
 import { Select } from "@/components/ui/Select";
 import { useAuthStore } from "@/store/useAuthStore";
 import { toast } from "@/lib/toast";
 import { tests } from "../api/tests.service";
 import { Button } from "@/components/ui/Button";
-import { api } from "@/lib/axios";
 import type { IntakeRecord } from "../schemas/intake.schema";
+import { doctorService, type DoctorRecord } from "@/features/labs/api/doctor.service";
 
 interface NewIntakeDrawerProp {
   isopen: boolean;
   onClose: () => void;
-  onSuccess?: (newRecord: any) => void;
+  onSuccess?: (newRecord: unknown) => void;
   intakeToEdit?: IntakeRecord | null;
+}
+
+type IntakeEditRecord = Omit<IntakeRecord, "tests"> & {
+  tests: Array<string | { id?: string; name?: string }>;
+  patient?: {
+    name?: string;
+    phone?: string;
+    age?: number | string;
+    gender?: string;
+    address?: string;
+  };
+  clinical?: {
+    priority?: PriorityEnum;
+    test_ids?: string[];
+  };
+  billing?: {
+    payment_status?: PaymentStatusEnum;
+    payment_method?: PaymentMethodEnum;
+    discount_type?: DiscountTypeEnum;
+    discount_value?: number | null;
+  };
+};
+
+interface ApiErrorResponse {
+  detail?: string | Array<{ loc?: Array<string | number>; msg?: string }>;
 }
 
 // ==========================================
 // ERROR FORMATTER
 // ==========================================
-const formatApiError = (error: any): string => {
-  if (!error.isAxiosError) return error instanceof Error ? error.message : "Unexpected error.";
+const formatApiError = (error: unknown): string => {
+  if (!isAxiosError<ApiErrorResponse>(error)) {
+    return error instanceof Error ? error.message : "Unexpected error.";
+  }
   if (!error.response) return "Network error. Please check your connection.";
   const detail = error.response.data?.detail;
   if (typeof detail === "string") return detail;
-  if (Array.isArray(detail)) return detail.map((err) => `${err.loc?.[err.loc.length - 1] || 'Field'}: ${err.msg}`).join(" | ");
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => `${item.loc?.[item.loc.length - 1] || "Field"}: ${item.msg || "Invalid value"}`)
+      .join(" | ");
+  }
   return error.message || "A system error occurred.";
 };
+
+function getIntakeAge(value: number | string | undefined): number | "" {
+  if (value === undefined || value === "") return "";
+  const age = Number(value);
+  return Number.isFinite(age) && age >= 0 ? age : "";
+}
+
+function getIntakeGender(value: string | undefined): GenderEnum {
+  return value === "M" || value === "F" || value === "Other" ? value : "M";
+}
+
+function getSelectedTests(availableTests: LabTest[], intake: IntakeRecord): LabTest[] {
+  const record = intake as IntakeEditRecord;
+  const testIds = record.clinical?.test_ids ?? record.test_ids ?? [];
+  if (testIds.length > 0) {
+    return availableTests.filter((test) => testIds.includes(test.id));
+  }
+
+  return availableTests.filter((test) =>
+    record.tests.some((rawTest) =>
+      typeof rawTest === "string"
+        ? rawTest === test.name || rawTest === test.id
+        : rawTest.id === test.id || rawTest.name === test.name
+    )
+  );
+}
 
 export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: NewIntakeDrawerProp) {
   const { token } = useAuthStore();
   const isEditing = Boolean(intakeToEdit);
-  
-  const [fullName, setFullName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [age, setAge] = useState<number | "">("");
-  const [gender, setGender] = useState<GenderEnum>("M");
+  const editRecord = intakeToEdit as IntakeEditRecord | null | undefined;
+
+  const [fullName, setFullName] = useState(editRecord?.patient_name || editRecord?.patient?.name || "");
+  const [phone, setPhone] = useState(editRecord?.patient_phone || editRecord?.patient?.phone || "");
+  const [patientEmail, setPatientEmail] = useState(editRecord?.patient_email || "");
+  const [patientAddress, setPatientAddress] = useState(editRecord?.patient_address || editRecord?.patient?.address || "");
+  const [referringDoctorId, setReferringDoctorId] = useState(editRecord?.referring_doctor_id || "");
+  const [clinicalNotes, setClinicalNotes] = useState(editRecord?.clinical_notes || "");
+  const [doctors, setDoctors] = useState<DoctorRecord[]>([]);
+  const [age, setAge] = useState<number | "">(getIntakeAge(editRecord?.patient_age ?? editRecord?.patient?.age));
+  const [gender, setGender] = useState<GenderEnum>(getIntakeGender(editRecord?.patient_gender || editRecord?.patient?.gender));
 
   const [selectedTests, setSelectedTests] = useState<LabTest[]>([]);
-  const [isFetchingTests, setIsFetchingTests] = useState(false);
+  const [isFetchingTests, setIsFetchingTests] = useState(Boolean(token));
   const [availableTests, setAvailableTests] = useState<LabTest[]>([]);
   const [isTestDropdownOpen, setIsTestDropdownOpen] = useState(false);
   const [testSearchQuery, setTestSearchQuery] = useState("");
 
-  const [priority, setPriority] = useState<PriorityEnum>("Routine");
+  const [priority, setPriority] = useState<PriorityEnum>(editRecord?.priority || editRecord?.clinical?.priority || "Routine");
 
-  const [paymentStatus, setPaymentStatus] = useState<PaymentStatusEnum>("Paid");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodEnum>("UPI");
-  const [discountType, setDiscountType] = useState<DiscountTypeEnum>("percentage");
-  const [discountValue, setDiscountValue] = useState<number | "">("");
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatusEnum>(editRecord?.payment_status || editRecord?.billing?.payment_status || "Paid");
+  const initialPaymentMethod = editRecord?.payment_method || editRecord?.billing?.payment_method || "UPI";
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodEnum>(initialPaymentMethod === "none" ? "UPI" : initialPaymentMethod);
+  const [discountType, setDiscountType] = useState<DiscountTypeEnum>(editRecord?.discount_type || editRecord?.billing?.discount_type || "percentage");
+  const [discountValue, setDiscountValue] = useState<number | "">(editRecord?.discount_value ?? editRecord?.billing?.discount_value ?? "");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // ==========================================
-  // FETCH LAB DICTIONARY
-  // ==========================================
-  const fetchActiveTests = useCallback(async () => {
-    try {
-      setIsFetchingTests(true);
-      const res = await tests.get();
-      setAvailableTests(res || []);
-    } catch (error) {
-      toast.error("Dictionary Error", formatApiError(error));
-    } finally {
-      setIsFetchingTests(false);
-    }
-  }, []);
-
-  // Fetch tests dictionary on mount when authenticated
+  // Load dictionaries when the drawer opens.
   useEffect(() => {
-    if (token && isopen) {
-      fetchActiveTests();
-    }
-  }, [token, isopen, fetchActiveTests]);
+    if (!token || !isopen) return;
+    let active = true;
 
-  // ==========================================
-  // PREFILL FORM ON EDIT OR RESET ON CREATE
-  // ==========================================
-  useEffect(() => {
-    if (!isopen) return;
-
-    if (intakeToEdit) {
-      // 🚀 Robust extraction supporting both flat & nested records
-      const recordAny = intakeToEdit as any;
-      const patientName = intakeToEdit.patient_name || recordAny.patient?.name || "";
-      const patientPhone = intakeToEdit.patient_phone || recordAny.patient?.phone || "";
-      const patientAge = intakeToEdit.patient_age ?? recordAny.patient?.age ?? "";
-      const rawGender = intakeToEdit.patient_gender || recordAny.patient?.gender || "M";
-      
-      setFullName(patientName);
-      setPhone(patientPhone);
-      setAge(patientAge);
-      setGender(rawGender === "M" ? "M" : rawGender === "F" ? "F" : (rawGender as GenderEnum));
-
-      setPriority(intakeToEdit.priority || recordAny.clinical?.priority || "Routine");
-      setPaymentStatus(intakeToEdit.payment_status || recordAny.billing?.payment_status || "Paid");
-      setPaymentMethod(intakeToEdit.payment_method || recordAny.billing?.payment_method || "UPI");
-      setDiscountType(intakeToEdit.discount_type || recordAny.billing?.discount_type || "percentage");
-      setDiscountValue(intakeToEdit.discount_value ?? recordAny.billing?.discount_value ?? "");
-
-      // Match and prefill assigned tests from available dictionary or record
-      const rawTestIds = intakeToEdit.test_ids || recordAny.clinical?.test_ids || [];
-      const rawTests = intakeToEdit.tests || [];
-
-      if (availableTests.length > 0) {
-        if (rawTestIds.length > 0) {
-          const matched = availableTests.filter(t => rawTestIds.includes(t.id));
-          setSelectedTests(matched);
-        } else if (rawTests.length > 0) {
-          const matched = availableTests.filter(t => 
-            rawTests.some((rt: any) => typeof rt === 'string' ? rt === t.name || rt === t.id : rt.id === t.id)
-          );
-          setSelectedTests(matched);
+    tests.get()
+      .then((response) => {
+        if (!active) return;
+        const activeTests = response || [];
+        setAvailableTests(activeTests);
+        if (intakeToEdit) {
+          setSelectedTests(getSelectedTests(activeTests, intakeToEdit));
         }
-      }
-    } else {
-      // Reset to clean creation state
-      setFullName(""); 
-      setPhone(""); 
-      setAge(""); 
-      setGender("M");
-      setSelectedTests([]); 
-      setPriority("Routine"); 
-      setPaymentStatus("Paid");
-      setPaymentMethod("UPI"); 
-      setDiscountType("percentage"); 
-      setDiscountValue("");
-    }
-  }, [isopen, intakeToEdit, availableTests]);
+      })
+      .catch((error: unknown) => {
+        if (active) toast.error("Dictionary Error", formatApiError(error));
+      })
+      .finally(() => {
+        if (active) setIsFetchingTests(false);
+      });
+
+    doctorService.list()
+      .then((records) => {
+        if (active) setDoctors(records);
+      })
+      .catch((error: unknown) => {
+        if (active) toast.error("Doctor Directory Error", formatApiError(error));
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [token, isopen, intakeToEdit]);
 
   // ==========================================
   // BILLING CALCULATOR
@@ -163,35 +187,62 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
       let response;
       
       if (isEditing && intakeToEdit) {
-        // 🚀 1. Build a Delta Payload containing ONLY changed fields
-        const updatePayload: Record<string, any> = {};
+        const updatePayload: IntakeUpdatePayload = {};
 
+        if (fullName.trim() !== intakeToEdit.patient_name) {
+          updatePayload.patient_name = fullName.trim();
+        }
+        if (phone.trim() !== intakeToEdit.patient_phone) {
+          updatePayload.patient_phone = phone.trim();
+        }
+        if (age !== "" && Number(age) !== intakeToEdit.patient_age) {
+          updatePayload.patient_age = Number(age);
+        }
+        if (gender !== intakeToEdit.patient_gender) {
+          updatePayload.patient_gender = gender;
+        }
+        if ((patientAddress.trim() || null) !== (intakeToEdit.patient_address || null)) {
+          updatePayload.patient_address = patientAddress.trim() || null;
+        }
+        if (referringDoctorId !== (intakeToEdit.referring_doctor_id || "")) {
+          updatePayload.referring_doctor_id = referringDoctorId || null;
+        }
+        if ((clinicalNotes.trim() || null) !== (intakeToEdit.clinical_notes || null)) {
+          updatePayload.clinical_notes = clinicalNotes.trim() || null;
+        }
         if (priority !== intakeToEdit.priority) {
           updatePayload.priority = priority;
+        }
+        if (patientEmail.trim() !== (intakeToEdit.patient_email || "")) {
+          updatePayload.patient_email = patientEmail.trim() || null;
         }
 
         // Compare test IDs array (sorting ensures order doesn't trigger false positives)
         const originalTestIds = [...(intakeToEdit.test_ids || [])].sort();
         const currentTestIds = selectedTests.map(t => t.id).sort();
         const testCodes = selectedTests.map(t => t.code).sort();
-        const discount_type =  !discountValue || discountValue === 0 ? "none" : discountType;
-        const discount_value = Number(discountValue) || 0;
-        const paid_amount = paymentStatus === "Paid" ? finalTotal : 0;
-        const payment_status = paymentStatus;
-        const payment_method = paymentStatus === "Unpaid" ? "none" : paymentMethod;
-        
-        if (JSON.stringify(originalTestIds) !== JSON.stringify(currentTestIds)) {
+        const testsChanged = JSON.stringify(originalTestIds) !== JSON.stringify(currentTestIds);
+        if (testsChanged) {
           updatePayload.test_ids = currentTestIds;
           updatePayload.tests = testCodes;
         }
-        
-        updatePayload.billing = {
-          payment_status: payment_status, 
-          payment_method: payment_method, 
-          discount_type: discount_type, 
-          discount_value: discount_value, 
-          paid_amount: paid_amount
-        };
+
+        const discountTypeValue = !discountValue || discountValue === 0 ? "none" : discountType;
+        const discountAmount = Number(discountValue) || 0;
+        const paymentMethodValue = paymentStatus === "Unpaid" ? "none" : paymentMethod;
+        const billingChanged = paymentStatus !== intakeToEdit.payment_status
+          || paymentMethodValue !== intakeToEdit.payment_method
+          || discountTypeValue !== intakeToEdit.discount_type
+          || discountAmount !== intakeToEdit.discount_value;
+        if (billingChanged || testsChanged) {
+          updatePayload.billing = {
+            payment_status: paymentStatus,
+            payment_method: paymentMethodValue,
+            discount_type: discountTypeValue,
+            discount_value: discountAmount,
+            paid_amount: paymentStatus === "Paid" ? finalTotal : 0,
+          };
+        }
 
         // If nothing was changed, notify the user and exit early
         if (Object.keys(updatePayload).length === 0) {
@@ -213,8 +264,21 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
         }
 
         const createPayload = {
-          patient: { name: fullName.trim(), age: Number(age) || 0, gender: gender, phone: phone.trim() },
-          clinical: { priority: priority, test_ids: selectedTests.map(t => t.id), tests: selectedTests.map(t => t.code) },
+          patient: {
+            name: fullName.trim(),
+            age: Number(age) || 0,
+            gender,
+            phone: phone.trim(),
+            ...(patientEmail.trim() ? { email: patientEmail.trim() } : {}),
+            ...(patientAddress.trim() ? { address: patientAddress.trim() } : {}),
+          },
+          clinical: {
+            priority,
+            ...(clinicalNotes.trim() ? { clinical_notes: clinicalNotes.trim() } : {}),
+            test_ids: selectedTests.map(t => t.id),
+            tests: selectedTests.map(t => t.code),
+            ...(referringDoctorId ? { doctor_id: referringDoctorId } : {}),
+          },
           billing: {
             payment_status: paymentStatus,
             payment_method: paymentStatus === "Unpaid" ? "none" : paymentMethod,
@@ -346,19 +410,16 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
   };
 
   useEffect(() => {
-    if (paymentStatus === "Unpaid") {
-      setPaymentMethod("none" as PaymentMethodEnum);
-    }
     const handleClickOutside = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) setIsTestDropdownOpen(false);
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [paymentStatus]);
+  }, []);
   
-  if (!isopen) return null;
+  if (!isopen || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[100] flex justify-end">
       <div 
         className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm transition-opacity duration-300 animate-in fade-in"
@@ -379,7 +440,7 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
                 {isEditing ? `Edit Intake (${intakeToEdit?.accession_number || ''})` : "New Patient Intake"}
               </h1>
               <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">
-                {isEditing ? "Update Clinical & Workflow Data" : "Registration & Billing"}
+                {isEditing ? "Update clinical and LabFlow details" : "Registration & Billing"}
               </p>
             </div>
           </div>
@@ -391,17 +452,12 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
         <div className="p-6 overflow-y-auto flex-1 no-scrollbar space-y-6">
           <form id="intake-form" onSubmit={handleSubmitIntake} className="space-y-6">
             
-            {/* SECTION 1: DEMOGRAPHICS (Locked / Read-Only during Editing) */}
+            {/* SECTION 1: PATIENT DETAILS */}
             <div className="bg-white p-5 rounded-2xl border border-slate-200/80 space-y-5 shadow-sm">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest flex items-center gap-2">
                   <User size={14} className="text-teal-900" /> Patient Demographics
                 </h3>
-                {isEditing && (
-                  <span className="text-[9px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                    Locked
-                  </span>
-                )}
               </div>
 
               <div className="space-y-4">
@@ -411,7 +467,6 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="e.g. Rahul Sharma"
-                  disabled={isEditing}
                 />
 
                 <Input 
@@ -422,7 +477,6 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="98765 43210"
-                  disabled={isEditing}
                 />
                 
                 <div className="grid grid-cols-2 gap-4">
@@ -430,16 +484,15 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
                     label="Age"
                     type="number"
                     min="0" max="120"
+                    required
                     value={age}
                     onChange={(e) => setAge(e.target.value ? Number(e.target.value) : "")}
                     placeholder="Years"
-                    disabled={isEditing}
                   />
                   <Select 
                     label="Gender"
                     value={gender}
                     onChange={(e) => setGender(e.target.value as GenderEnum)}
-                    disabled={isEditing}
                     options={[
                       { label: "Male", value: "M" },
                       { label: "Female", value: "F" },
@@ -447,7 +500,54 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
                     ]}
                   />
                 </div>
+                <Input
+                  label="Address (optional)"
+                  value={patientAddress}
+                  onChange={(event) => setPatientAddress(event.target.value)}
+                  placeholder="Patient address"
+                />
               </div>
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 space-y-4 shadow-sm">
+                <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest">
+                  Report delivery & referring doctor
+                </h3>
+                <Input
+                  label="Patient email (optional)"
+                  type="email"
+                  value={patientEmail}
+                  onChange={(event) => setPatientEmail(event.target.value)}
+                  placeholder="patient@example.com"
+                />
+                <Select
+                  label="Referring doctor (optional)"
+                  value={referringDoctorId}
+                  onChange={(event) => setReferringDoctorId(event.target.value)}
+                  options={[
+                    { label: "No referring doctor", value: "" },
+                    ...doctors.map((doctor) => ({
+                      label: `${doctor.name}${doctor.clinic_name ? ` — ${doctor.clinic_name}` : ""}`,
+                      value: doctor.id,
+                    })),
+                  ]}
+                />
+                <label className="block text-xs font-semibold text-slate-700">
+                  Clinical notes (optional)
+                  <textarea
+                    value={clinicalNotes}
+                    onChange={(event) => setClinicalNotes(event.target.value)}
+                    maxLength={1000}
+                    rows={3}
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm font-normal"
+                    placeholder="Relevant clinical history or notes"
+                  />
+                </label>
+                <p className="text-xs text-slate-500">
+                  {isEditing
+                    ? "Patient, clinical, and test details can be updated while the intake is registered or processing."
+                    : "Add patient email to enable secure report delivery after release. Manage referring doctors under Settings."}
+                </p>
             </div>
 
             {/* SECTION 2: TEST SELECTION & PRIORITY */}
@@ -466,7 +566,8 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
                 <div className="relative" ref={dropdownRef}>
                   <Input 
                     label="Search Diagnostics"
-                    icon={isFetchingTests ? Loader2 : Search}
+                    icon={isFetchingTests ? HeartPulse : Search}
+                    iconClassName={isFetchingTests ? "animate-pulse text-teal-700" : ""}
                     placeholder={isFetchingTests ? "Fetching active lab dictionary..." : "Type test name or code (e.g. CBC)..."}
                     value={testSearchQuery}
                     onChange={(e) => { setTestSearchQuery(e.target.value); setIsTestDropdownOpen(true); }}
@@ -585,7 +686,7 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
                   />
                   <Select 
                     label="Payment Method"
-                    value={paymentMethod || "none"} 
+                    value={paymentStatus === "Unpaid" ? "none" : paymentMethod}
                     onChange={(e) => setPaymentMethod(e.target.value as PaymentMethodEnum)}
                     disabled={paymentStatus === "Unpaid"}
                     options={[
@@ -642,7 +743,8 @@ export function NewIntakeDrawer({ isopen, onClose, onSuccess, intakeToEdit }: Ne
         </div>
 
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

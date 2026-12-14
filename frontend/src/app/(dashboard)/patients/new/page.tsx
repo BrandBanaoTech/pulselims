@@ -5,31 +5,47 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { isAxiosError } from "axios";
 import { 
   User, 
   Phone, 
   MapPin, 
   Droplet, 
   Save, 
-  Loader2, 
+  HeartPulse,
   ArrowLeft, 
   AlertTriangle 
 } from "lucide-react";
 
 import { patientIntakeSchema, PatientIntakeValues } from "@/features/patients/schemas/patient.schema";
 import { patientService } from "@/features/patients/api/patient.service";
+import { PhoneCountrySelector } from "@/features/auth/components/PhoneCountrySelector";
+import { defaultPhoneCountry, parseNationalPhoneNumber, type PhoneCountryOption } from "@/lib/phone";
 
 // Safely parse FastAPI validation errors
-const parseApiError = (error: any, fallback: string) => {
-  const detail = error.response?.data?.detail;
+const parseApiError = (error: unknown, fallback: string) => {
+  if (!isAxiosError(error)) return fallback;
+  const data = error.response?.data as { detail?: unknown } | undefined;
+  const detail = data?.detail;
   if (typeof detail === "string") return detail;
-  if (Array.isArray(detail) && detail.length > 0 && detail[0].msg) return detail[0].msg;
+  if (
+    Array.isArray(detail) &&
+    detail.length > 0 &&
+    typeof detail[0] === "object" &&
+    detail[0] !== null &&
+    "msg" in detail[0] &&
+    typeof detail[0].msg === "string"
+  ) {
+    return detail[0].msg;
+  }
   return fallback;
 };
 
 export default function NewPatientPage() {
   const router = useRouter();
   const [apiError, setApiError] = useState<string | null>(null);
+  const [selectedPhoneCountry, setSelectedPhoneCountry] =
+    useState<PhoneCountryOption>(defaultPhoneCountry);
 
   const {
     register,
@@ -42,14 +58,20 @@ export default function NewPatientPage() {
 
   const onSubmit = async (data: PatientIntakeValues) => {
     setApiError(null);
+    const mobile = parseNationalPhoneNumber(data.mobile, selectedPhoneCountry.country);
+    if (!mobile) {
+      setApiError(`Enter a valid ${selectedPhoneCountry.name} mobile number.`);
+      return;
+    }
+
     try {
       // Send to FastAPI
-      const newPatient = await patientService.createPatient(data);
+      const newPatient = await patientService.createPatient({ ...data, mobile });
       
       // Navigate back to patient list or directly to their profile
       router.push(`/dashboard/patients/${newPatient.id}`);
       
-    } catch (error: any) {
+    } catch (error: unknown) {
       setApiError(parseApiError(error, "Failed to register patient. Please check the data."));
     }
   };
@@ -68,7 +90,7 @@ export default function NewPatientPage() {
         <div>
           <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">Register New Patient</h2>
           <p className="text-sm font-medium text-slate-500 mt-1">
-            Enter the patient's demographic and contact information.
+            Enter the patient&apos;s demographic and contact information.
           </p>
         </div>
       </div>
@@ -130,7 +152,10 @@ export default function NewPatientPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
             <div>
               <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Mobile Number *</label>
-              <input {...register("mobile")} type="tel" className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-teal-500 focus:border-teal-500 sm:text-sm outline-none transition-all" placeholder="+919876543210" />
+              <div className="flex rounded-xl border border-slate-200 bg-slate-50 transition-all focus-within:border-teal-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-500">
+                <PhoneCountrySelector value={selectedPhoneCountry} onChange={setSelectedPhoneCountry} />
+                <input {...register("mobile")} type="tel" inputMode="tel" autoComplete="tel-national" className="w-full min-w-0 rounded-r-xl bg-transparent px-4 py-3 text-sm outline-none" placeholder="National number" />
+              </div>
               {errors.mobile && <p className="text-red-500 text-[10px] mt-1.5 font-bold">{errors.mobile.message}</p>}
             </div>
             
@@ -198,7 +223,7 @@ export default function NewPatientPage() {
             disabled={isSubmitting || !isValid}
             className="group flex items-center gap-2 py-4 px-8 bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm rounded-xl transition-all shadow-lg shadow-teal-500/30 disabled:opacity-50 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed"
           >
-            {isSubmitting ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />}
+            {isSubmitting ? <HeartPulse className="animate-pulse" size={18} aria-hidden="true" /> : <Save size={18} />}
             {isSubmitting ? "Registering..." : "Register & Continue"}
           </button>
         </div>

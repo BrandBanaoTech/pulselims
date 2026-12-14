@@ -1,24 +1,23 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { useForm } from "react-hook-form";
+import { useState } from "react";
+import { isAxiosError } from "axios";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { labUpdateSchema, LabUpdateValues } from "../schemas/labUpdate.schema";
 import { labService, LabResponse } from "../api/lab.service";
+import { PhoneCountrySelector } from "@/features/auth/components/PhoneCountrySelector";
+import {
+  defaultPhoneCountry,
+  parseNationalPhoneNumber,
+  splitInternationalPhoneNumber,
+  type PhoneCountryOption,
+} from "@/lib/phone";
 import { 
-  Loader2, CheckCircle2, Building2, MapPin, Palette, FileSignature, 
+  HeartPulse, CheckCircle2, Building2, MapPin, Palette, FileSignature,
   Mail, Smartphone, Globe, Building, Link2, ImageIcon, Award, 
   FileText, UserCircle, PenTool, AlertCircle
 } from "lucide-react";
-
-// Market-ready country codes
-const countryCodes = [
-  { code: '+91', flag: '🇮🇳', name: 'India' },
-  { code: '+1', flag: '🇺🇸', name: 'United States' },
-  { code: '+44', flag: '🇬🇧', name: 'United Kingdom' },
-  { code: '+61', flag: '🇦🇺', name: 'Australia' },
-  { code: '+971', flag: '🇦🇪', name: 'UAE' },
-];
 
 const globalCountries = ["India", "United States", "United Kingdom", "Australia", "UAE", "Canada", "Singapore"];
 
@@ -31,13 +30,9 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  // --- Phone Dropdown Logic ---
-  const initialMatchedCountry = countryCodes.find(c => labData.contact_phone?.startsWith(c.code)) || countryCodes[0];
-  const initialLocalPhone = labData.contact_phone?.replace(initialMatchedCountry.code, "") || "";
-
-  const [isPhoneOpen, setIsPhoneOpen] = useState(false);
-  const [selectedPhoneCountry, setSelectedPhoneCountry] = useState(initialMatchedCountry);
-  const phoneDropdownRef = useRef<HTMLDivElement>(null);
+  const initialPhone = splitInternationalPhoneNumber(labData.contact_phone || "");
+  const [selectedPhoneCountry, setSelectedPhoneCountry] =
+    useState<PhoneCountryOption>(initialPhone.country || defaultPhoneCountry);
 
   // --- Location Auto-Fetch State ---
   const [isFetchingLocation, setIsFetchingLocation] = useState(false);
@@ -50,8 +45,8 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
   const {
     register,
     handleSubmit,
+    control,
     setValue,
-    watch,
     clearErrors,
     setError,
     formState: { errors, isDirty },
@@ -62,7 +57,7 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
       name: labData.name,
       license_number: labData.license_number || "",
       support_email: labData.support_email,
-      contact_phone: initialLocalPhone, 
+      contact_phone: initialPhone.nationalNumber,
       timezone: labData.timezone,
       address: {
         street_1: labData.address.street_1,
@@ -81,24 +76,9 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
     },
   });
 
-  const selectedCountry = watch("address.country");
-  const watchLogoUrl = watch("logo_url");
-  const watchSignatureUrl = watch("director_signature_url");
-
-  // Reset image error states when URLs change
-  useEffect(() => setLogoError(false), [watchLogoUrl]);
-  useEffect(() => setSignatureError(false), [watchSignatureUrl]);
-
-  // Close dropdown on click outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (phoneDropdownRef.current && !phoneDropdownRef.current.contains(event.target as Node)) {
-        setIsPhoneOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+  const selectedCountry = useWatch({ control, name: "address.country" });
+  const watchLogoUrl = useWatch({ control, name: "logo_url" });
+  const watchSignatureUrl = useWatch({ control, name: "director_signature_url" });
 
   // --- Smart Pin Code Fetcher ---
   const handlePincodeChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -131,11 +111,18 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
 
   // --- Form Submission ---
   const onSubmit = async (data: LabUpdateValues) => {
+    const fullPhone = parseNationalPhoneNumber(
+      data.contact_phone?.trim() || "",
+      selectedPhoneCountry.country,
+    );
+    if (!fullPhone) {
+      setApiError(`Enter a valid ${selectedPhoneCountry.name} contact number.`);
+      return;
+    }
+
     setIsSaving(true);
     setApiError(null);
     setSaveSuccess(false);
-
-    const fullPhone = `${selectedPhoneCountry.code}${data.contact_phone?.trim()}`;
 
     const sanitizedPayload = {
       ...data,
@@ -156,21 +143,30 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
     try {
       const updatedLab = await labService.updateLab(labData.name, sanitizedPayload);
       
-      const returnedMatchedCountry = countryCodes.find(c => updatedLab.contact_phone?.startsWith(c.code)) || selectedPhoneCountry;
-      const returnedLocalPhone = updatedLab.contact_phone?.replace(returnedMatchedCountry.code, "") || "";
+      const returnedPhone = splitInternationalPhoneNumber(updatedLab.contact_phone || "");
+      setSelectedPhoneCountry(returnedPhone.country);
 
       reset({
         ...data,
-        contact_phone: returnedLocalPhone,
+        contact_phone: returnedPhone.nationalNumber,
         logo_url: updatedLab.logo_url || "",
         website: updatedLab.website || "",
         director_signature_url: updatedLab.director_signature_url || ""
       });
+      setLogoError(false);
+      setSignatureError(false);
 
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 4000); 
-    } catch (error: any) {
-      setApiError(error.response?.data?.detail || "Failed to update workspace configuration.");
+    } catch (error: unknown) {
+      if (isAxiosError(error)) {
+        const detail = (error.response?.data as { detail?: unknown } | undefined)?.detail;
+        if (typeof detail === "string") {
+          setApiError(detail);
+          return;
+        }
+      }
+      setApiError("Failed to update LabSpace configuration.");
     } finally {
       setIsSaving(false);
     }
@@ -198,7 +194,7 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
           </div>
           <div>
             <h3 className="text-sm font-black text-slate-900 tracking-tight">Core Information</h3>
-            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-0.5">Basic Workspace Details</p>
+            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-0.5">Basic LabSpace details</p>
           </div>
         </div>
         
@@ -232,27 +228,12 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
                 <Smartphone className="h-5 w-5 text-slate-400" />
               </div>
               
-              <div ref={phoneDropdownRef} className="relative flex h-full">
-                <button type="button" onClick={() => setIsPhoneOpen(!isPhoneOpen)} className="flex items-center gap-1.5 h-full py-3 pl-1 pr-2 bg-transparent border-r border-slate-200 text-sm font-extrabold text-slate-700 hover:text-slate-900 outline-none transition-colors">
-                  <span>{selectedPhoneCountry.flag}</span>
-                  <span className="text-slate-500 text-xs">({selectedPhoneCountry.code})</span>
-                </button>
-                {isPhoneOpen && (
-                  <div className="absolute top-full left-0 mt-2 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 overflow-hidden py-1.5 animate-in fade-in zoom-in-95">
-                    <ul className="max-h-60 overflow-y-auto no-scrollbar">
-                      {countryCodes.map((c, i) => (
-                        <li key={i}>
-                          <button type="button" onClick={() => { setSelectedPhoneCountry(c); setIsPhoneOpen(false); }} className={`w-full flex items-center justify-between px-4 py-2.5 text-sm transition-colors ${selectedPhoneCountry.code === c.code ? "bg-slate-100 text-slate-900 font-bold" : "text-slate-600 hover:bg-slate-50 font-semibold"}`}>
-                            <div className="flex items-center gap-2"><span>{c.flag}</span><span>{c.name}</span></div>
-                            <span className="text-slate-400 text-xs">{c.code}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-              <input {...register("contact_phone")} type="tel" className="w-full pl-3 pr-4 py-3.5 bg-transparent text-sm font-bold text-slate-900 outline-none rounded-r-xl" placeholder="9876543210" />
+              <PhoneCountrySelector
+                value={selectedPhoneCountry}
+                onChange={setSelectedPhoneCountry}
+                disabled={isSaving}
+              />
+              <input {...register("contact_phone")} type="tel" inputMode="tel" autoComplete="tel-national" className="w-full pl-3 pr-4 py-3.5 bg-transparent text-sm font-bold text-slate-900 outline-none rounded-r-xl" placeholder="National number" />
             </div>
             {errors.contact_phone && <p className="text-red-500 text-[10px] mt-1.5 font-bold">{errors.contact_phone.message}</p>}
           </div>
@@ -279,7 +260,7 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
               <label className="block text-[11px] font-black text-slate-500 uppercase tracking-widest mb-2">Pin / Zip Code <span className="text-red-500">*</span></label>
               <div className={`relative flex items-center rounded-xl border ${errors.address?.postal_code ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-white'} transition-all focus-within:ring-4 focus-within:ring-teal-500/10 focus-within:border-teal-500 shadow-sm`}>
                 <div className="pl-4 pr-2 flex items-center pointer-events-none">
-                  {isFetchingLocation ? <Loader2 className="h-5 w-5 text-teal-600 animate-spin" /> : <MapPin className="h-5 w-5 text-slate-400" />}
+                  {isFetchingLocation ? <HeartPulse className="h-5 w-5 text-teal-600 animate-pulse" aria-hidden="true" /> : <MapPin className="h-5 w-5 text-slate-400" />}
                 </div>
                 <input 
                   {...register("address.postal_code")} 
@@ -374,7 +355,7 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
                 <div className="pl-4 pr-2 flex items-center pointer-events-none">
                   <Link2 className="h-5 w-5 text-slate-400" />
                 </div>
-                <input {...register("logo_url")} type="url" className="w-full py-3.5 pr-4 bg-transparent text-sm font-bold text-slate-900 placeholder:text-slate-300 outline-none" placeholder="https://storage.provider.com/logo.png" />
+                <input {...register("logo_url", { onChange: () => setLogoError(false) })} type="url" className="w-full py-3.5 pr-4 bg-transparent text-sm font-bold text-slate-900 placeholder:text-slate-300 outline-none" placeholder="https://storage.provider.com/logo.png" />
               </div>
               <p className="text-[11px] font-semibold text-slate-400 mt-2">Leave blank if no logo is configured. Used in PDF report generation headers.</p>
             </div>
@@ -457,7 +438,7 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
                 <div className="pl-4 pr-2 flex items-center pointer-events-none">
                   <Link2 className="h-5 w-5 text-slate-400" />
                 </div>
-                <input {...register("director_signature_url")} type="url" className="w-full py-3.5 pr-4 bg-transparent text-sm font-bold text-slate-900 placeholder:text-slate-300 outline-none" placeholder="https://storage.provider.com/signature.png" />
+                <input {...register("director_signature_url", { onChange: () => setSignatureError(false) })} type="url" className="w-full py-3.5 pr-4 bg-transparent text-sm font-bold text-slate-900 placeholder:text-slate-300 outline-none" placeholder="https://storage.provider.com/signature.png" />
               </div>
               <p className="text-[11px] font-semibold text-slate-400 mt-2">Appended to the bottom of all verified clinical reports.</p>
             </div>
@@ -511,7 +492,7 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
           disabled={!isDirty || isSaving}
           className="px-6 py-2.5 bg-white text-slate-900 hover:bg-slate-200 text-sm font-black rounded-xl shadow-lg transition-all disabled:opacity-30 disabled:bg-slate-800 disabled:text-slate-500 disabled:shadow-none flex items-center gap-2 outline-none"
         >
-          {isSaving ? <Loader2 className="animate-spin" size={18} /> : <FileSignature size={18} strokeWidth={2.5} />}
+          {isSaving ? <HeartPulse className="animate-pulse" size={18} aria-hidden="true" /> : <FileSignature size={18} strokeWidth={2.5} />}
           {isSaving ? "Saving..." : "Save Changes"}
         </button>
       </div>

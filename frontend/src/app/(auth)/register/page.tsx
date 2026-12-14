@@ -4,8 +4,8 @@ import Link from "next/link";
 import { HeartPulse, ArrowLeft } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "Create Workspace | PulseLIMS",
-  description: "Register and verify your new Laboratory Information Management System workspace.",
+  title: "Create a LabSpace | PulseLIMS",
+  description: "Register and verify your new laboratory LabSpace.",
 };
 
 export default function RegisterPage() {
@@ -39,7 +39,7 @@ export default function RegisterPage() {
 
         {/* Footer Navigation with Micro-interaction */}
         <div className="mt-8 text-sm text-slate-500 font-medium text-center flex items-center justify-center gap-1.5">
-          <span>Already have a workspace configured?</span>
+          <span>Already have a LabSpace?</span>
           <Link 
             href="/login" 
             className="group font-bold text-teal-600 hover:text-teal-700 transition-colors flex items-center gap-1"

@@ -1,5 +1,5 @@
 import React, { forwardRef } from "react";
-import { Loader2 } from "lucide-react";
+import { HeartPulse } from "lucide-react";
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "secondary" | "danger" | "dark";
@@ -28,7 +28,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
 
     return (
       <button ref={ref} className={`${baseStyle} ${variants[variant]} ${sizes[size]} ${className}`} disabled={isLoading || props.disabled} {...props}>
-        {isLoading ? <Loader2 size={16} className="animate-spin" /> : icon}
+        {isLoading ? <HeartPulse size={16} className="animate-pulse" aria-hidden="true" /> : icon}
         {children}
       </button>
     );

@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - report
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      SECRET_KEY: ci-only-secret-key-not-for-production-0123456789
+      DUMMY_HASH: ci-only-password-hash
+      ALGORITHM: HS256
+      ORIGINS: http://localhost:3000,http://localhost:3001
+      ACCESS_TOKEN_EXPIRE_MINUTES: "30"
+      DATABASE_URL: sqlite://
+      MAIL_USERNAME: ci@example.test
+      MAIL_PASSWORD: not-used
+      MAIL_FROM: ci@example.test
+      MAIL_PORT: "2525"
+      MAIL_SERVER: localhost
+      GOOGLE_MAIL_WEBHOOK: https://example.invalid/mail
+      GOOGLE_MAIL_TOKEN: ci-only-token
+      FRONTEND_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run backend tests
+        run: python -m unittest discover -s tests
+
+  frontend:
+    name: Lab frontend checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_PUBLIC_SITE_URL: https://pulselims.example.test
+      NEXT_PUBLIC_CONTACT_EMAIL: ci@example.test
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Check production dependencies
+        run: npm audit --omit=dev
+      - name: Lint
+        run: npm run lint
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+      - name: Run browser tests
+        run: npm run test:e2e
+      - name: Build production frontend
+        run: npm run build
+
+  patient-portal:
+    name: Patient portal checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: patient-portal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: patient-portal/package-lock.json
+      - name: Install portal dependencies
+        run: npm ci
+      - name: Check production dependencies
+        run: npm audit --omit=dev
+      - name: Build standalone patient portal
+        run: npm run build
