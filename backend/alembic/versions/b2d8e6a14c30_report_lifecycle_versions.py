@@ -21,7 +21,6 @@ def upgrade() -> None:
 
     with op.batch_alter_table(
         "lab_reports",
-        recreate="always",
         naming_convention={"uq": "uq_%(table_name)s_%(column_0_name)s"},
     ) as batch_op:
         for constraint in report_uniques:
@@ -113,7 +112,7 @@ def downgrade() -> None:
         END
         """
     )
-    with op.batch_alter_table("lab_reports", recreate="always") as batch_op:
+    with op.batch_alter_table("lab_reports") as batch_op:
         batch_op.drop_constraint("uq_lab_report_version", type_="unique")
         batch_op.drop_constraint("ck_lab_report_status", type_="check")
         batch_op.drop_constraint(
