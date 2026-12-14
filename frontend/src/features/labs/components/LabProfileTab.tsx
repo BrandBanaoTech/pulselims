@@ -14,7 +14,7 @@ import {
   type PhoneCountryOption,
 } from "@/lib/phone";
 import { 
-  Loader2, CheckCircle2, Building2, MapPin, Palette, FileSignature, 
+  HeartPulse, CheckCircle2, Building2, MapPin, Palette, FileSignature,
   Mail, Smartphone, Globe, Building, Link2, ImageIcon, Award, 
   FileText, UserCircle, PenTool, AlertCircle
 } from "lucide-react";
@@ -166,7 +166,7 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
           return;
         }
       }
-      setApiError("Failed to update workspace configuration.");
+      setApiError("Failed to update LabSpace configuration.");
     } finally {
       setIsSaving(false);
     }
@@ -194,7 +194,7 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
           </div>
           <div>
             <h3 className="text-sm font-black text-slate-900 tracking-tight">Core Information</h3>
-            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-0.5">Basic Workspace Details</p>
+            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-0.5">Basic LabSpace details</p>
           </div>
         </div>
         
@@ -260,7 +260,7 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
               <label className="block text-[11px] font-black text-slate-500 uppercase tracking-widest mb-2">Pin / Zip Code <span className="text-red-500">*</span></label>
               <div className={`relative flex items-center rounded-xl border ${errors.address?.postal_code ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-white'} transition-all focus-within:ring-4 focus-within:ring-teal-500/10 focus-within:border-teal-500 shadow-sm`}>
                 <div className="pl-4 pr-2 flex items-center pointer-events-none">
-                  {isFetchingLocation ? <Loader2 className="h-5 w-5 text-teal-600 animate-spin" /> : <MapPin className="h-5 w-5 text-slate-400" />}
+                  {isFetchingLocation ? <HeartPulse className="h-5 w-5 text-teal-600 animate-pulse" aria-hidden="true" /> : <MapPin className="h-5 w-5 text-slate-400" />}
                 </div>
                 <input 
                   {...register("address.postal_code")} 
@@ -492,7 +492,7 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
           disabled={!isDirty || isSaving}
           className="px-6 py-2.5 bg-white text-slate-900 hover:bg-slate-200 text-sm font-black rounded-xl shadow-lg transition-all disabled:opacity-30 disabled:bg-slate-800 disabled:text-slate-500 disabled:shadow-none flex items-center gap-2 outline-none"
         >
-          {isSaving ? <Loader2 className="animate-spin" size={18} /> : <FileSignature size={18} strokeWidth={2.5} />}
+          {isSaving ? <HeartPulse className="animate-pulse" size={18} aria-hidden="true" /> : <FileSignature size={18} strokeWidth={2.5} />}
           {isSaving ? "Saving..." : "Save Changes"}
         </button>
       </div>

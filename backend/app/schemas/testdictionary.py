@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing import List, Literal, Optional
 from uuid import UUID
 from decimal import Decimal
@@ -98,6 +98,43 @@ class MasterCatalogTestResponse(BaseModel):
     updated_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class MasterCatalogTestInput(BaseModel):
+    loinc_code: Optional[str] = Field(None, max_length=50)
+    official_name: str = Field(..., min_length=2, max_length=255)
+    department: DepartmentEnum
+    sample_type: SampleTypeEnum
+    default_tat: str = Field(default="24 Hrs", min_length=1, max_length=100)
+    default_price: Decimal = Field(..., ge=0, decimal_places=2)
+    pdf_result_fields: List[str] = Field(default_factory=list, max_length=100)
+    parameters: Optional[List[MasterCatalogParameterInput]] = Field(default=None, max_length=100)
+    clinical_guidelines: Optional[str] = Field(None, max_length=10000)
+
+    @field_validator("loinc_code", "official_name", "default_tat")
+    @classmethod
+    def normalize_required_or_optional_text(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+    @field_validator("pdf_result_fields")
+    @classmethod
+    def normalize_result_fields(cls, values: List[str]) -> List[str]:
+        return [value.strip() for value in values if value.strip()]
+
+    @model_validator(mode="after")
+    def validate_catalog_fields(self):
+        if not self.official_name or len(self.official_name) < 2:
+            raise ValueError("Test name must contain at least two characters.")
+        if not self.default_tat:
+            raise ValueError("Turnaround time is required.")
+        if self.parameters:
+            names = [parameter.name.casefold() for parameter in self.parameters]
+            if len(names) != len(set(names)):
+                raise ValueError("Parameter names must be unique within a test.")
+        return self
 
 
 # ==========================================

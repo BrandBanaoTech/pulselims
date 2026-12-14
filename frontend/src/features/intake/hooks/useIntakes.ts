@@ -19,19 +19,40 @@ export function useIntakes() {
   const fetchIntakes = useCallback(async () => {
     if (!token) return;
     try {
-      setIsLoading(true);
       const data = await intakeApi.getAll(); // 🚀 Using your clean API layer!
       setIntakes(data);
-    } catch (error) {
+    } catch {
       toast.error("Failed to load operations queue.");
     } finally {
       setIsLoading(false);
     }
   }, [token]);
 
+  const refresh = useCallback(async () => {
+    if (!token) return;
+    setIsLoading(true);
+    await fetchIntakes();
+  }, [fetchIntakes, token]);
+
   useEffect(() => {
-    fetchIntakes();
-  }, [fetchIntakes]);
+    if (!token) return;
+    let active = true;
+
+    intakeApi.getAll()
+      .then((data) => {
+        if (active) setIntakes(data);
+      })
+      .catch(() => {
+        if (active) toast.error("Failed to load operations queue.");
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [token]);
 
   const updateStatus = async (id: string, currentStatus: string) => {
     const next = currentStatus === "processing" ? "completed" : currentStatus === "completed" ? "registered" : "processing";
@@ -39,7 +60,7 @@ export function useIntakes() {
       if (currentStatus !== "completed") {
       await intakeApi.updateStatus(id, {status: next});
       toast.success("Status Updated");
-      fetchIntakes();
+      await refresh();
       }
       else {
         toast.error("Report is Ready.");
@@ -54,7 +75,7 @@ export function useIntakes() {
     try {
       await intakeApi.delete(id);
       toast.success("Order Cancelled");
-      fetchIntakes();
+      await refresh();
     } catch { 
       toast.error("Deletion failed."); 
     }
@@ -88,7 +109,7 @@ export function useIntakes() {
     setSearchQuery,
     statusFilter,
     setStatusFilter,
-    refresh: fetchIntakes,
+    refresh,
     updateStatus,
     deleteIntake
   };

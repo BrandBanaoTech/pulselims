@@ -118,3 +118,25 @@
     background: #475569;
   }
 }
+
+@keyframes labflow-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.labflow-motion {
+  animation: labflow-enter 280ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .labflow-motion {
+    animation: none;
+    transition: none !important;
+  }
+}

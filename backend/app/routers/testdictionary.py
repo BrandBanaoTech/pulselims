@@ -83,6 +83,47 @@ def _build_parameter_overrides(
     ]
 
 
+def _sync_parameter_overrides(
+    db: Session,
+    test: LabTest,
+    overrides: List[LabParameterOverrideInput],
+) -> None:
+    requested = _build_parameter_overrides(db, test.master_test_id, overrides)
+    existing_by_parameter = {
+        override.master_parameter_id: override
+        for override in test.parameter_overrides
+    }
+    synchronized = []
+
+    for override in requested:
+        existing = existing_by_parameter.pop(override.master_parameter_id, None)
+        if existing is None:
+            synchronized.append(override)
+            continue
+
+        existing.unit = override.unit
+        existing.reference_value = override.reference_value
+        existing.reference_low = override.reference_low
+        existing.reference_high = override.reference_high
+        existing.is_active = override.is_active
+        synchronized.append(existing)
+
+    test.parameter_overrides = synchronized
+
+
+def _is_billing_code_conflict(error: exc.IntegrityError) -> bool:
+    original = error.orig
+    constraint_name = getattr(getattr(original, "diag", None), "constraint_name", None)
+    if constraint_name == "uix_lab_id_test_code":
+        return True
+
+    message = str(original).lower()
+    return (
+        "uix_lab_id_test_code" in message
+        or "lab_tests.lab_id, lab_tests.code" in message
+    )
+
+
 # ==========================================
 # 1. SEARCH MASTER CATALOG (Global Reference)
 # ==========================================
@@ -239,24 +280,44 @@ def update_lab_test(
         exclude_unset=True,
         exclude={"parameter_overrides"},
     )
+    if "code" in update_data:
+        duplicate_code = db.execute(
+            select(LabTest.id).where(
+                LabTest.lab_id == test.lab_id,
+                LabTest.code == update_data["code"],
+                LabTest.id != test.id,
+            )
+        ).scalar_one_or_none()
+        if duplicate_code is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Billing code conflict. Another test is already using this code.",
+            )
+
     for key, value in update_data.items():
         setattr(test, key, value)
     if parameter_overrides is not None:
-        test.parameter_overrides = _build_parameter_overrides(
+        _sync_parameter_overrides(
             db,
-            test.master_test_id,
+            test,
             parameter_overrides,
         )
         
     try:
         db.commit()
         db.refresh(test)
-    except exc.IntegrityError:
+    except exc.IntegrityError as error:
         db.rollback()
+        if _is_billing_code_conflict(error):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Billing code conflict. Another test is already using this code.",
+            ) from error
+        logger.exception("Database integrity error while updating local lab test.")
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Billing code conflict. Another test is already using this code."
-        )
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="The test could not be updated due to a database integrity error.",
+        ) from error
 
     # 🚀 MAGIC: Pydantic handles the loinc_code and pdf_result_fields via the @property automatically.
     return test

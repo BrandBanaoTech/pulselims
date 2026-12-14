@@ -1,28 +1,35 @@
-from fastapi import APIRouter, Depends, status
+import json
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-from ..core.database import get_db # Adjust import to match your folder structure
+from ..core.database import get_db
 
 router = APIRouter(prefix="/health", tags=["System Health"])
+logger = logging.getLogger(__name__)
+
 
 @router.get("", status_code=status.HTTP_200_OK)
-def check_health(db: Session = Depends(get_db)):
-    """
-    Production-ready health check endpoint.
-    Verifies the database connection is live and active.
-    """
+def liveness():
+    return {"status": "healthy", "service": "lab-management-api"}
+
+
+@router.get("/ready", status_code=status.HTTP_200_OK)
+def readiness(request: Request, db: Session = Depends(get_db)):
     try:
-        # Executes a low-overhead query to verify the connection path
         db.execute(text("SELECT 1"))
-        return {
-            "status": "healthy",
-            "database": "connected",
-            "timestamp": "active"
+    except SQLAlchemyError as error:
+        event = {
+            "event": "readiness_database_check_failed",
+            "request_id": getattr(request.state, "request_id", None),
+            "error_type": type(error).__name__,
         }
-    except Exception as e:
-        # If the database fails, return a 503 Service Unavailable status
-        return {
-            "status": "unhealthy",
-            "database": "disconnected",
-            "error": "Database connectivity loss"
-        }
+        logger.error(json.dumps(event, separators=(",", ":")), extra=event)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is unavailable.",
+        ) from error
+
+    return {"status": "ready", "database": "connected"}

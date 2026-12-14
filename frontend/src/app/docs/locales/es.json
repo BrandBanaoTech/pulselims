@@ -1,0 +1,171 @@
+{
+  "metadata": {
+    "title": "Documentation | PulseLIMS",
+    "description": "Practical setup and operating guides for laboratory intake, specimen tracking, report approvals, protected sharing, and launch checks.",
+    "openGraphTitle": "PulseLIMS documentation",
+    "openGraphDescription": "Set up and operate LabFlow with clear, practical guides."
+  },
+  "navDocumentation": "Documentation",
+  "home": "Home",
+  "hero": {
+    "eyebrow": "Documentation",
+    "title": "A practical guide to running your LabSpace",
+    "description": "Start with your laboratory settings, then follow an order from intake through specimen handling, report approval, and delivery.",
+    "tags": [
+      "LabSpace setup",
+      "Specimen tracking",
+      "Report governance",
+      "Operational checks"
+    ]
+  },
+  "languagePicker": "Read this guide in another language",
+  "languageDraftLabel": "Draft",
+  "languageReviewNote": "Machine-translation draft: have a fluent laboratory subject-matter reviewer verify this guidance before relying on it.",
+  "contentsTitle": "On this page",
+  "sections": [
+    {
+      "id": "setup-lab",
+      "eyebrow": "01 · LabSpace",
+      "title": "Set up your LabSpace",
+      "listType": "ordered",
+      "items": [
+        "Create the LabSpace with a named owner account and a strong, unique password.",
+        "Complete laboratory identity, contact, timezone, address, logo, and report-template settings.",
+        "Invite staff and reviewers with the least access needed for their work.",
+        "Use synthetic records to rehearse LabFlow before entering real patient information."
+      ],
+      "callout": {
+        "tone": "info",
+        "text": "Keep production credentials and mail-provider tokens in an approved secrets manager. Do not copy them into tickets, sample data, or this guide."
+      }
+    },
+    {
+      "id": "configure-tests",
+      "eyebrow": "02 · Diagnostic dictionary",
+      "title": "Configure test details before reporting",
+      "paragraphs": [
+        "In the Diagnostic Dictionary, review each test and parameter used by your laboratory. Set the applicable unit, reference value or interval, result type, required status, and active state according to your laboratory's approved procedures and analyzer method.",
+        "Do not copy a generic range without confirming that it is appropriate for your method and patient population. PulseLIMS records the configured units and reference intervals with the report version so an older released report does not silently change when the dictionary is edited later."
+      ],
+      "callout": {
+        "tone": "warning",
+        "text": "Si falta contexto en un informe publicado, corrija la configuraci?n y cree una modificaci?n. Nunca edite una versi?n publicada ni infiera una unidad o intervalo despu?s del hecho."
+      }
+    },
+    {
+      "id": "register-intakes",
+      "eyebrow": "03 · Patient intake",
+      "title": "Register and update an intake",
+      "paragraphs": [
+        "Abra «Admisiones de pacientes» y seleccione «Nueva admisión». Confirme los datos del paciente, las pruebas solicitadas, el médico remitente, la prioridad y la información de pago antes de guardar. El número de registro es el identificador fiable para las etiquetas, las búsquedas en la cola y la búsqueda de informes.",
+        "Los datos de admisión se pueden corregir mientras el pedido siga estando en un estado operativo editable. Los registros completados son de solo lectura; utilice el proceso de corrección o modificación admitido en lugar de cambiar un registro finalizado."
+      ]
+    },
+    {
+      "id": "track-specimens",
+      "eyebrow": "04 · Seguimiento de muestras",
+      "title": "Seguimiento de la muestra en cada traspaso",
+      "paragraphs": [
+        "Utilice el menú de acciones de admisión para imprimir una etiqueta con código de barras. Registre la recogida y la recepción cuando se produzcan y, a continuación, haga pasar la muestra por el procesamiento y la verificación. El estado debe indicar a la siguiente persona qué acción se espera."
+      ],
+      "listType": "unordered",
+      "items": [
+        "Recogida y hora de recogida",
+        "Recepción en el laboratorio",
+        "Responsabilidad del procesamiento",
+        "Verificación y finalización"
+      ],
+      "afterList": [
+        "Si se rechaza una muestra, elija el motivo más específico disponible y siga el procedimiento de nueva extracción de su laboratorio. Las alertas de tiempo de respuesta son indicaciones operativas, no evaluaciones de urgencia clínica."
+      ]
+    },
+    {
+      "id": "report-lifecycle",
+      "eyebrow": "05 · Control de informes",
+      "title": "Revisar, aprobar y publicar informes",
+      "cards": [
+        {
+          "title": "Draft",
+          "description": "Introducir los resultados y las notas específicas del informe; guardar los cambios en el borrador."
+        },
+        {
+          "title": "Revisado",
+          "description": "Un revisor registra que los resultados están listos para su aprobación."
+        },
+        {
+          "title": "Aprobado",
+          "description": "Un aprobador autorizado acepta esta versión del informe."
+        },
+        {
+          "title": "Publicada",
+          "description": "La versión pasa a ser inmutable y se puede imprimir o compartir."
+        }
+      ],
+      "afterList": [
+        "Cada versión tiene un historial de auditoría con el actor y la hora. Si es necesario modificar un resultado publicado, cree una versión modificada que conserve el registro publicado y su relación principal. Siga los procedimientos de revisión independiente y aprobación de su laboratorio."
+      ]
+    },
+    {
+      "id": "share-reports",
+      "eyebrow": "06 · Entrega",
+      "title": "Comparta los informes con cuidado",
+      "paragraphs": [
+        "Solo se pueden compartir los informes publicados. Confirme la autorización del paciente, seleccione al paciente al que va dirigido o al médico que lo deriva y verifique la dirección del destinatario antes de crear un enlace protegido. Los enlaces caducan y el personal del laboratorio puede revocarlos.",
+        "Email delivers the access code. WhatsApp opens a user-controlled message containing only the protected link; the code is still delivered to the recipient by email. Never send report contents or access codes in an unprotected message."
+      ]
+    },
+    {
+      "id": "subscriptions",
+      "eyebrow": "07 · Plans and billing",
+      "title": "Request a plan and apply a coupon",
+      "paragraphs": [
+        "Published plans show monthly and yearly INR pricing. LabSpace owners can request a subscription from Billing, validate an eligible coupon, and review the discounted amount before submitting. Requests remain pending until an administrator independently verifies payment and records the billing period. Contact your billing administrator for payment instructions; PulseLIMS does not collect card details, generate invoices, or automatically renew subscriptions.",
+        "Plan prices are snapshotted for each request; plan edits do not rewrite existing requests. Coupon codes are checked for activation, expiry, plan eligibility, and redemption limits on the server. Keep payment references free of sensitive patient information."
+      ]
+    },
+    {
+      "id": "health-recovery",
+      "eyebrow": "08 · Operations",
+      "title": "Check service health and recovery",
+      "endpoints": [
+        {
+          "path": "/health",
+          "description": "confirms the API process is responsive."
+        },
+        {
+          "path": "/health/ready",
+          "description": "checks database connectivity."
+        }
+      ],
+      "paragraphs": [
+        "A readiness response does not replace monitoring the database provider, mail delivery, or the frontend.",
+        "Create backups using the managed database provider's recommended process and rehearse restoration in an isolated staging environment. Verify both data integrity and application behavior after restore. A backup job without a successful restore rehearsal is not a tested recovery plan."
+      ]
+    },
+    {
+      "id": "launch-checklist",
+      "eyebrow": "09 · Before launch",
+      "title": "A practical launch checklist",
+      "listType": "checklist",
+      "items": [
+        "Configure HTTPS origins and the public frontend URL.",
+        "Test registration, password recovery, intake, and report release.",
+        "Confirm mail delivery and protected-share access codes.",
+        "Rehearse backup restoration in staging.",
+        "Review role permissions with real staff responsibilities.",
+        "Confirm test units and reference intervals with the lab lead.",
+        "Review retention, consent, and incident-response procedures.",
+        "Train staff with synthetic records before production use."
+      ],
+      "callout": {
+        "tone": "info",
+        "text": "PulseLIMS does not by itself establish regulatory certification or production readiness. Have qualified compliance and laboratory stakeholders validate deployment-specific requirements."
+      }
+    }
+  ],
+  "cta": {
+    "title": "Need a starting point?",
+    "description": "Create a LabSpace and configure it with your laboratory team.",
+    "button": "Create a LabSpace"
+  }
+}

@@ -1,276 +1,297 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import { 
-  HeartPulse, 
-  CheckCircle2, 
-  ShieldCheck, 
-  ArrowRight, 
-  Activity, 
-  Microscope, 
-  FileText, 
-  Zap,
+import {
+  ArrowRight,
   BarChart3,
-  Users
+  Barcode,
+  CheckCircle2,
+  ClipboardList,
+  FileCheck2,
+  History,
+  LockKeyhole,
+  QrCode,
+  ShieldCheck,
 } from "lucide-react";
+import MarketingShell from "@/components/marketing/MarketingShell";
+
+export const metadata: Metadata = {
+  title: "PulseLIMS | Lab work, from intake to report",
+  description:
+    "Follow patient intake, specimen handoffs, report review, and delivery in one laboratory system.",
+  openGraph: {
+    title: "PulseLIMS | Lab work, from intake to report",
+    description:
+      "Keep each order, specimen, result, and released report together in one laboratory system.",
+    type: "website",
+  },
+};
+
+const features = [
+  {
+    icon: ClipboardList,
+    title: "Patient intake",
+    description:
+      "Register patients, requested tests, referring clinicians, and payment against one accession.",
+  },
+  {
+    icon: Barcode,
+    title: "Specimen tracking",
+    description:
+      "Record collection, receipt, processing, and verification, with a history of each handoff.",
+  },
+  {
+    icon: FileCheck2,
+    title: "Report review",
+    description:
+      "Enter results with configured units and reference intervals, then review and approve reports.",
+  },
+  {
+    icon: QrCode,
+    title: "Report delivery",
+    description:
+      "Print reports or share a protected link to the released version. Corrections create a new version.",
+  },
+  {
+    icon: BarChart3,
+    title: "Daily overview",
+    description:
+      "See work queues, turnaround information, and recorded collections from the lab dashboard.",
+  },
+  {
+    icon: History,
+    title: "Searchable history",
+    description:
+      "Find previous intakes by patient, accession, phone, test, clinician, or date.",
+  },
+];
+
+const reportControls = [
+  "Draft, review, approval, and release are separate report steps",
+  "Each released version keeps its approved results, units, and intervals",
+  "Corrections create an amended version; the earlier version stays unchanged",
+  "Protected report links can be expired or revoked",
+];
 
 export default function LandingPage() {
+  const contactEmail = process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim();
+  const salesHref = contactEmail
+    ? `mailto:${contactEmail}?subject=PulseLIMS%20sales%20enquiry`
+    : "/pricing";
+
   return (
-    <div className="min-h-screen bg-slate-50 font-sans selection:bg-teal-100 selection:text-teal-900">
-      
-      {/* ================= STICKY NAVBAR ================= */}
-      <nav className="fixed top-0 inset-x-0 z-50 bg-white/80 backdrop-blur-md border-b border-slate-200/50">
-        <div className="flex items-center justify-between px-6 py-4 max-w-7xl mx-auto">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 bg-teal-600 rounded-xl flex items-center justify-center shadow-sm shadow-teal-600/20">
-              <HeartPulse className="text-white" size={24} />
+    <MarketingShell>
+      <main id="main-content">
+        <section className="relative overflow-hidden border-b border-slate-100 bg-gradient-to-br from-[#f8fbff] via-[#f2fbff] to-[#f0fffc]">
+          <div
+            className="pointer-events-none absolute -left-36 top-20 h-80 w-80 rounded-full bg-cyan-100/60 blur-3xl"
+            aria-hidden="true"
+          />
+          <div
+            className="pointer-events-none absolute -right-36 top-0 h-96 w-96 rounded-full bg-teal-100/60 blur-3xl"
+            aria-hidden="true"
+          />
+          <div className="relative mx-auto max-w-7xl px-4 pb-14 pt-16 sm:px-6 sm:pb-20 sm:pt-20 lg:px-8 lg:pb-24 lg:pt-24">
+            <div className="mx-auto max-w-4xl text-center">
+              <p className="mx-auto inline-flex items-center gap-2 rounded-full border border-teal-200/80 bg-white/80 px-4 py-2 text-[11px] font-bold uppercase tracking-[0.16em] text-teal-900 shadow-sm">
+                <CheckCircle2 size={15} aria-hidden="true" />
+                LabFlow for diagnostic labs
+              </p>
+              <h1 className="mt-7 text-[2.6rem] font-black leading-[1.08] tracking-tight text-slate-950 sm:text-6xl lg:text-7xl">
+                A clearer flow for{" "}
+                <span className="bg-gradient-to-r from-teal-700 to-blue-700 bg-clip-text text-transparent">
+                  modern clinical labs
+                </span>
+              </h1>
+              <p className="mx-auto mt-6 max-w-3xl text-base leading-7 text-slate-600 sm:text-lg sm:leading-8">
+                Follow every order from patient intake and specimen handoff through results, report approval, and protected delivery—all under one accession.
+              </p>
+              <div className="mx-auto mt-9 flex max-w-xl flex-col gap-3 sm:flex-row sm:justify-center">
+                <Link
+                  href="/register"
+                  className="inline-flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-teal-700 px-7 py-4 text-base font-bold text-white shadow-lg shadow-teal-700/15 transition hover:bg-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+                >
+                  Get started <ArrowRight size={18} aria-hidden="true" />
+                </Link>
+                <Link
+                  href="#features"
+                  className="inline-flex min-h-14 items-center justify-center rounded-2xl border border-slate-200 bg-white px-7 py-4 text-base font-bold text-slate-700 shadow-sm transition hover:border-teal-200 hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+                >
+                  Explore features
+                </Link>
+              </div>
+              <ul className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-3 text-xs font-medium text-slate-600 sm:text-sm">
+                <li className="inline-flex items-center gap-2">
+                  <CheckCircle2 size={15} className="text-teal-700" aria-hidden="true" />
+                  Versioned reports
+                </li>
+                <li className="inline-flex items-center gap-2">
+                  <CheckCircle2 size={15} className="text-teal-700" aria-hidden="true" />
+                  Traceable specimen handoffs
+                </li>
+                <li className="inline-flex items-center gap-2">
+                  <CheckCircle2 size={15} className="text-teal-700" aria-hidden="true" />
+                  Protected report sharing
+                </li>
+              </ul>
             </div>
-            <span className="text-xl font-extrabold text-slate-900 tracking-tight">PulseLIMS</span>
-          </div>
-          <div className="hidden md:flex items-center gap-8 font-medium text-sm text-slate-600">
-            <Link href="#features" className="hover:text-teal-600 transition-colors">Features</Link>
-            <Link href="#compliance" className="hover:text-teal-600 transition-colors">Compliance</Link>
-            <Link href="#pricing" className="hover:text-teal-600 transition-colors">Pricing</Link>
-          </div>
-          <div className="flex items-center gap-4">
-            <Link href="/login" className="text-sm font-bold text-slate-600 hover:text-teal-600 transition-colors hidden sm:block">
-              Sign In
-            </Link>
-            <Link href="/register" className="px-5 py-2.5 bg-slate-900 text-white text-sm font-bold rounded-xl hover:bg-slate-800 transition-all shadow-md shadow-slate-900/10 hover:shadow-lg">
-              Get Started
-            </Link>
-          </div>
-        </div>
-      </nav>
 
-      {/* ================= HERO SECTION ================= */}
-      <header className="relative pt-32 pb-20 lg:pt-48 lg:pb-32 overflow-hidden">
-        {/* Abstract Background Gradients */}
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-7xl h-full pointer-events-none">
-          <div className="absolute top-20 left-20 w-96 h-96 bg-teal-400/20 rounded-full blur-3xl opacity-50 mix-blend-multiply"></div>
-          <div className="absolute top-40 right-20 w-96 h-96 bg-blue-400/20 rounded-full blur-3xl opacity-50 mix-blend-multiply"></div>
-        </div>
-
-        <div className="px-6 text-center max-w-5xl mx-auto relative z-10">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-teal-100/50 text-teal-700 border border-teal-200/50 rounded-full text-xs font-bold mb-8 uppercase tracking-widest shadow-sm">
-            <Activity size={14} /> 
-            <span>Next-Gen Laboratory Intelligence</span>
           </div>
-          
-          <h1 className="text-5xl md:text-7xl font-extrabold text-slate-900 tracking-tight mb-8 leading-[1.1]">
-            The intelligent OS for <br className="hidden md:block" />
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-teal-600 to-blue-600">
-              modern clinical labs
-            </span>
-          </h1>
-          
-          <p className="text-lg md:text-xl text-slate-600 mb-10 max-w-2xl mx-auto leading-relaxed">
-            Streamline patient intake, automate test results, and manage your laboratory with enterprise-grade precision, speed, and HIPAA compliance.
-          </p>
-          
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link href="/register" className="w-full sm:w-auto px-8 py-4 bg-teal-600 text-white font-bold rounded-xl hover:bg-teal-700 transition-all shadow-xl shadow-teal-600/20 flex items-center justify-center gap-2 text-lg">
-              Start your free trial <ArrowRight size={18} />
-            </Link>
-            <Link href="/demo" className="w-full sm:w-auto px-8 py-4 bg-white text-slate-700 border border-slate-200 font-bold rounded-xl hover:bg-slate-50 hover:border-slate-300 transition-all flex items-center justify-center gap-2 text-lg shadow-sm">
-              Book a Demo
-            </Link>
-          </div>
-        </div>
+        </section>
 
-        {/* Browser Mockup / Dashboard Preview */}
-        <div className="max-w-6xl mx-auto px-6 mt-20 relative z-10 hidden md:block">
-          <div className="rounded-2xl border border-slate-200/60 bg-white/50 backdrop-blur-sm p-2 shadow-2xl shadow-slate-200/50">
-            <div className="rounded-xl border border-slate-100 bg-white overflow-hidden shadow-sm">
-              {/* Fake Browser Header */}
-              <div className="h-12 bg-slate-50 border-b border-slate-100 flex items-center px-4 gap-2">
-                <div className="flex gap-1.5">
-                  <div className="w-3 h-3 rounded-full bg-slate-200"></div>
-                  <div className="w-3 h-3 rounded-full bg-slate-200"></div>
-                  <div className="w-3 h-3 rounded-full bg-slate-200"></div>
-                </div>
-                <div className="mx-auto w-64 h-6 bg-white border border-slate-200 rounded-md"></div>
-              </div>
-              {/* Fake Dashboard Body */}
-              <div className="p-8 grid grid-cols-4 gap-6 bg-slate-50/50">
-                <div className="col-span-1 space-y-4">
-                  <div className="h-8 w-32 bg-slate-200 rounded-lg animate-pulse"></div>
-                  <div className="h-4 w-24 bg-slate-100 rounded animate-pulse"></div>
-                  <div className="h-4 w-28 bg-slate-100 rounded animate-pulse"></div>
-                  <div className="h-4 w-20 bg-slate-100 rounded animate-pulse"></div>
-                </div>
-                <div className="col-span-3 space-y-6">
-                  <div className="grid grid-cols-3 gap-4">
-                    <div className="h-24 bg-white border border-slate-100 rounded-xl shadow-sm"></div>
-                    <div className="h-24 bg-white border border-slate-100 rounded-xl shadow-sm"></div>
-                    <div className="h-24 bg-white border border-slate-100 rounded-xl shadow-sm"></div>
-                  </div>
-                  <div className="h-64 bg-white border border-slate-100 rounded-xl shadow-sm p-6 flex flex-col justify-between">
-                    <div className="h-4 w-48 bg-slate-100 rounded"></div>
-                    <div className="space-y-2">
-                      <div className="h-2 w-full bg-teal-50 rounded"></div>
-                      <div className="h-2 w-5/6 bg-teal-50 rounded"></div>
-                      <div className="h-2 w-4/6 bg-teal-50 rounded"></div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* ================= SOCIAL PROOF ================= */}
-      <section className="border-y border-slate-200/60 bg-white py-10">
-        <div className="max-w-7xl mx-auto px-6 text-center">
-          <p className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-6">
-            Trusted by modern diagnostic centers across the country
-          </p>
-          <div className="flex flex-wrap justify-center items-center gap-8 md:gap-16 opacity-50 grayscale">
-            {/* Replace these with actual client logos if you have them */}
-            <h2 className="text-xl font-black text-slate-800">CityPath Labs</h2>
-            <h2 className="text-xl font-black text-slate-800">Nova Diagnostics</h2>
-            <h2 className="text-xl font-black text-slate-800">Apex Clinical</h2>
-            <h2 className="text-xl font-black text-slate-800">BioSync Healthcare</h2>
-          </div>
-        </div>
-      </section>
-
-      {/* ================= FEATURES GRID ================= */}
-      <section id="features" className="px-6 py-24 bg-slate-50">
-        <div className="max-w-7xl mx-auto">
-          <div className="text-center max-w-2xl mx-auto mb-16">
-            <h2 className="text-3xl md:text-4xl font-extrabold text-slate-900 mb-4">
-              Everything you need to run a world-class lab
-            </h2>
-            <p className="text-slate-600 text-lg">
-              Say goodbye to spreadsheets and fragmented software. PulseLIMS unifies your entire clinical workflow into one beautiful platform.
-            </p>
-          </div>
-
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[
-              { 
-                title: "Automated Workflows", 
-                desc: "Connect directly to your analyzers. Auto-validate normal results and flag anomalies instantly.", 
-                icon: Zap 
-              },
-              { 
-                title: "HIPAA Compliant", 
-                desc: "Bank-level AES-256 encryption, strict RBAC, and comprehensive audit trails for every action.", 
-                icon: ShieldCheck 
-              },
-              { 
-                title: "Smart Patient Intake", 
-                desc: "Reduce wait times with QR-code based registration, digital forms, and instant WhatsApp updates.", 
-                icon: Users 
-              },
-              { 
-                title: "Dynamic Reporting", 
-                desc: "Generate beautiful, clinical-grade PDF reports with historical trend graphs automatically.", 
-                icon: FileText 
-              },
-              { 
-                title: "Quality Control (QC)", 
-                desc: "Built-in Levey-Jennings charts and Westgard rules to monitor your instrument calibration.", 
-                icon: Microscope 
-              },
-              { 
-                title: "Business Analytics", 
-                desc: "Track turnaround times (TAT), daily revenue, and test volumes with real-time dashboards.", 
-                icon: BarChart3 
-              }
-            ].map((feat, i) => (
-              <div key={i} className="bg-white p-8 rounded-2xl border border-slate-200/60 shadow-sm hover:shadow-xl hover:shadow-slate-200/50 hover:-translate-y-1 transition-all duration-300 group">
-                <div className="w-12 h-12 bg-teal-50 border border-teal-100 rounded-xl flex items-center justify-center mb-6 group-hover:bg-teal-600 transition-colors duration-300">
-                  <feat.icon className="text-teal-600 group-hover:text-white transition-colors duration-300" size={24} />
-                </div>
-                <h3 className="text-xl font-bold text-slate-900 mb-3">{feat.title}</h3>
-                <p className="text-slate-600 leading-relaxed">{feat.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ================= BOTTOM CTA ================= */}
-      <section className="py-24 bg-slate-900 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-[800px] h-[800px] bg-teal-500/10 rounded-full blur-3xl translate-x-1/2 -translate-y-1/2"></div>
-        <div className="max-w-4xl mx-auto px-6 text-center relative z-10">
-          <h2 className="text-4xl md:text-5xl font-extrabold text-white mb-6">
-            Ready to modernize your laboratory?
-          </h2>
-          <p className="text-xl text-slate-300 mb-10 max-w-2xl mx-auto">
-            Join hundreds of modern clinics using PulseLIMS to deliver faster, more accurate results to their patients.
-          </p>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link href="/register" className="w-full sm:w-auto px-8 py-4 bg-teal-500 text-white font-bold rounded-xl hover:bg-teal-400 transition-all shadow-lg flex items-center justify-center gap-2 text-lg">
-              Create Your Workspace
-            </Link>
-            <Link href="/contact" className="w-full sm:w-auto px-8 py-4 bg-slate-800 text-white font-bold rounded-xl hover:bg-slate-700 transition-all flex items-center justify-center gap-2 text-lg">
-              Contact Sales
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* ================= FOOTER ================= */}
-      <footer className="bg-white pt-16 pb-8 border-t border-slate-200">
-        <div className="max-w-7xl mx-auto px-6">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-16">
-            <div className="col-span-2 md:col-span-1">
-              <div className="flex items-center gap-2 mb-6">
-                <div className="w-8 h-8 bg-teal-600 rounded-lg flex items-center justify-center">
-                  <HeartPulse className="text-white" size={18} />
-                </div>
-                <span className="text-lg font-extrabold text-slate-900">PulseLIMS</span>
-              </div>
-              <p className="text-slate-500 text-sm leading-relaxed">
-                Empowering clinical laboratories with intelligent, automated, and secure management software.
+        <section id="features" className="scroll-mt-24 bg-white px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
+          <div className="mx-auto max-w-7xl">
+            <div className="mx-auto max-w-2xl text-center">
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-teal-800">
+                The day-to-day work
+              </p>
+              <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl">
+                One record from intake to delivery
+              </h2>
+              <p className="mt-4 text-base leading-7 text-slate-600">
+                Keep the details and handoffs for each order together, so your team can see what has happened and what needs attention.
               </p>
             </div>
-            
+
+            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {features.map(({ icon: Icon, title, description }) => (
+                <article
+                  key={title}
+                  className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-teal-200 hover:shadow-lg sm:p-6"
+                >
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-50 text-teal-800">
+                    <Icon size={21} aria-hidden="true" />
+                  </span>
+                  <h3 className="mt-4 text-base font-bold text-slate-950">{title}</h3>
+                  <p className="mt-2 text-sm leading-6 text-slate-600">{description}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section
+          id="report-controls"
+          className="scroll-mt-24 border-y border-slate-200 bg-slate-50 px-4 py-16 sm:px-6 sm:py-20 lg:px-8"
+        >
+          <div className="mx-auto grid max-w-7xl gap-10 lg:grid-cols-2 lg:items-center">
             <div>
-              <h4 className="font-bold text-slate-900 mb-4">Product</h4>
-              <ul className="space-y-3 text-sm text-slate-500">
-                <li><Link href="#" className="hover:text-teal-600 transition-colors">Features</Link></li>
-                <li><Link href="#" className="hover:text-teal-600 transition-colors">Integrations</Link></li>
-                <li><Link href="#" className="hover:text-teal-600 transition-colors">Security (HIPAA)</Link></li>
-                <li><Link href="#" className="hover:text-teal-600 transition-colors">Pricing</Link></li>
-              </ul>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-teal-800">
+                Report controls
+              </p>
+              <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl">
+                Released reports stay unchanged
+              </h2>
+              <p className="mt-4 max-w-xl text-base leading-7 text-slate-600">
+                Keep review, approval, and release distinct. When a correction is needed, create an amended version instead of changing the released report.
+              </p>
+              <Link
+                href="/docs#report-lifecycle"
+                className="mt-6 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-teal-900 hover:text-teal-700"
+              >
+                Learn about report versions <ArrowRight size={16} aria-hidden="true" />
+              </Link>
             </div>
 
-            <div>
-              <h4 className="font-bold text-slate-900 mb-4">Company</h4>
-              <ul className="space-y-3 text-sm text-slate-500">
-                <li><Link href="#" className="hover:text-teal-600 transition-colors">About Us</Link></li>
-                <li><Link href="#" className="hover:text-teal-600 transition-colors">Careers</Link></li>
-                <li><Link href="#" className="hover:text-teal-600 transition-colors">Blog</Link></li>
-                <li><Link href="#" className="hover:text-teal-600 transition-colors">Contact</Link></li>
-              </ul>
-            </div>
-
-            <div>
-              <h4 className="font-bold text-slate-900 mb-4">Legal</h4>
-              <ul className="space-y-3 text-sm text-slate-500">
-                <li><Link href="#" className="hover:text-teal-600 transition-colors">Terms of Service</Link></li>
-                <li><Link href="#" className="hover:text-teal-600 transition-colors">Privacy Policy</Link></li>
-                <li><Link href="#" className="hover:text-teal-600 transition-colors">BAA Agreement</Link></li>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 text-teal-800">
+                  <LockKeyhole size={19} aria-hidden="true" />
+                </span>
+                <div>
+                  <h3 className="font-bold text-slate-950">A clear history for each version</h3>
+                  <p className="text-xs text-slate-500">The details your team can check</p>
+                </div>
+              </div>
+              <ul className="mt-5 space-y-3">
+                {reportControls.map((control) => (
+                  <li key={control} className="flex items-start gap-3 text-sm leading-6 text-slate-700">
+                    <ShieldCheck className="mt-1 shrink-0 text-teal-700" size={17} aria-hidden="true" />
+                    <span>{control}</span>
+                  </li>
+                ))}
               </ul>
             </div>
           </div>
-          
-          <div className="pt-8 border-t border-slate-100 flex flex-col md:flex-row items-center justify-between gap-4">
-            <p className="text-sm font-medium text-slate-400">
-              © 2026 PulseLIMS Technologies Inc. All rights reserved.
-            </p>
-            <div className="flex items-center gap-6 text-slate-400">
-              {/* Placeholder for social icons */}
-              <Link href="#" className="hover:text-slate-600 transition-colors">Twitter</Link>
-              <Link href="#" className="hover:text-slate-600 transition-colors">LinkedIn</Link>
-              <Link href="#" className="hover:text-slate-600 transition-colors">GitHub</Link>
+        </section>
+
+        <section id="resources" className="scroll-mt-24 bg-white px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
+          <div className="mx-auto max-w-7xl">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-teal-800">
+                  Resources
+                </p>
+                <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl">
+                  Get familiar with LabFlow
+                </h2>
+              </div>
+              <Link
+                href="/blog"
+                className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-teal-900 hover:text-teal-700"
+              >
+                Browse field notes <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            </div>
+            <div className="mt-8 grid gap-4 md:grid-cols-2">
+              <Link
+                href="/docs"
+                className="group rounded-2xl border border-slate-200 bg-white p-6 transition hover:border-teal-300 hover:shadow-lg"
+              >
+                <p className="text-xs font-bold uppercase tracking-wider text-teal-800">Documentation</p>
+                <h3 className="mt-3 text-xl font-bold text-slate-950">Read the setup guide</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-600">
+                  Configure test details, intake, specimens, report approvals, and sharing.
+                </p>
+                <span className="mt-5 inline-flex items-center gap-2 text-sm font-bold text-teal-900 group-hover:gap-3">
+                  Open the guide <ArrowRight size={16} aria-hidden="true" />
+                </span>
+              </Link>
+              <Link
+                href="/blog"
+                className="group rounded-2xl border border-slate-200 bg-white p-6 transition hover:border-teal-300 hover:shadow-lg"
+              >
+                <p className="text-xs font-bold uppercase tracking-wider text-teal-800">Field notes</p>
+                <h3 className="mt-3 text-xl font-bold text-slate-950">Practical notes for lab teams</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-600">
+                  Ideas for specimen handoffs, report history, and backup recovery.
+                </p>
+                <span className="mt-5 inline-flex items-center gap-2 text-sm font-bold text-teal-900 group-hover:gap-3">
+                  Read the articles <ArrowRight size={16} aria-hidden="true" />
+                </span>
+              </Link>
             </div>
           </div>
-        </div>
-      </footer>
-    </div>
+        </section>
+
+        <section className="relative overflow-hidden bg-gradient-to-br from-teal-950 via-teal-800 to-cyan-800 px-4 py-16 text-white sm:px-6 sm:py-20 lg:px-8">
+          <div className="pointer-events-none absolute -right-20 -top-32 h-96 w-96 rounded-full bg-cyan-300/10 blur-3xl" aria-hidden="true" />
+          <div className="relative mx-auto flex max-w-7xl flex-col gap-8 sm:flex-row sm:items-center sm:justify-between">
+            <div className="max-w-2xl">
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-teal-200">A steadier way to run your lab</p>
+              <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
+                Ready to modernize your laboratory?
+              </h2>
+              <p className="mt-3 text-sm leading-6 text-teal-50 sm:text-base">
+                Bring patient intake, specimen workflows, reports, and billing into one clear workspace.
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
+              <Link
+                href={salesHref}
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/40 bg-white/10 px-5 py-3 text-sm font-bold text-white transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                Contact Sales
+              </Link>
+              <Link
+                href="/register"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-teal-900 transition hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                Create a LabSpace <ArrowRight size={17} aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        </section>
+      </main>
+    </MarketingShell>
   );
 }

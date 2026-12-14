@@ -1,0 +1,65 @@
+{
+  "direction": "ltr",
+  "buttonLabel": "Need Help?",
+  "agentName": "Lab Workflow Agent",
+  "status": "Ready",
+  "subtitle": "Local guidance for lab operations",
+  "languageLabel": "Language",
+  "translationDraftLabel": "Draft",
+  "closeLabel": "Close",
+  "languageLoadError": "This language could not be loaded. Please try again or choose English.",
+  "privacyNotice": "No patient data. Workflow guidance only.",
+  "welcome": "Ask about a lab workflow. This guide does not access records or make changes.",
+  "suggestedQuestionsLabel": "Suggested questions",
+  "inputLabel": "Ask the Lab Workflow Agent",
+  "placeholder": "Type a lab workflow question...",
+  "sendLabel": "Send",
+  "footerNote": "Not a generative model or a clinical decision tool.",
+  "questions": {
+    "intake": "How do I register and track a specimen?",
+    "report": "What should I verify before releasing a report?",
+    "analytics": "Where can I see lab performance?",
+    "billing": "How do I record a payment?",
+    "settings": "How do I update lab settings?"
+  },
+  "replies": {
+    "clinical": "I cannot interpret clinical results, diagnose, or recommend treatment. Have an authorized clinician or pathologist review validated results in the proper patient context. This guide does not access patient records.",
+    "fallback": "I can guide you through specimen intake, report workflow, lab analytics, billing, and settings. I do not access patient records or make changes. Choose a suggested question or ask about a workflow.",
+    "intake": "Use Patient Intakes to register requested tests, record specimen collection and condition, then track the specimen through the lab workflow. Verify identifiers against source documents in your LIMS; do not enter patient details here.",
+    "report": "Before release, follow your lab's approved verification and quality-control process and confirm the record against validated source data. This guide cannot view or assess results. For a released report, use your authorized, audited correction or amendment workflow rather than overwriting the record.",
+    "analytics": "Lab Analytics shows aggregate workload, report delivery, collections, and turnaround summaries. Use the period controls to compare activity, then download a CSV or print the summary. This guide does not read individual patient records.",
+    "billing": "Open Billing to review financial activity and balances. Record a payment only after confirming the amount and payment reference, and follow your lab's policy for refunds or corrections.",
+    "settings": "Use Settings to manage the laboratory profile, test catalog, and workspace options available to your role. Confirm catalog changes with the lab's authorized reviewer before using them on live work."
+  },
+  "actions": {
+    "intake": "Open Patient Intakes",
+    "report": "Open Archive Intakes",
+    "analytics": "Open Lab Analytics",
+    "billing": "Open Billing",
+    "settings": "Open Settings"
+  },
+  "keywords": {
+    "clinical": [
+      "interpret",
+      "diagnos",
+      "symptom",
+      "treat",
+      "medicine",
+      "patient result",
+      "test result",
+      "lab value",
+      "is this normal",
+      "what does",
+      "high result",
+      "low result",
+      "abnormal result",
+      "critical result"
+    ],
+    "intake": ["intake", "register", "specimen", "sample", "collection", "collect"],
+    "report": ["report", "verify", "release", "amend", "edit", "quality control", "qc"],
+    "analytics": ["analytics", "dashboard", "performance", "turnaround", "tat", "workload", "metrics"],
+    "billing": ["billing", "payment", "invoice", "balance", "due", "collection"],
+    "settings": ["settings", "configure", "catalog", "test", "team", "staff", "profile"],
+    "fallback": []
+  }
+}

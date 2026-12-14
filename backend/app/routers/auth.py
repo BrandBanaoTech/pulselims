@@ -13,7 +13,7 @@ from google.auth.transport.requests import Request as GoogleAuthRequest
 from google.oauth2 import id_token
 
 from ..core.database import get_db
-from ..api.deps import get_current_token_payload
+from ..api.deps import expand_lab_permissions, get_current_token_payload
 from ..services.otp_service import generate_stateless_otp, verify_stateless_otp
 from ..core.rate_limit import limiter
 from ..core.security import create_access_token, get_password_hash, verify_password
@@ -54,18 +54,6 @@ def _password_reset_target(email: str, password_hash: str) -> str:
     return f"user-password-reset:{email.lower()}:{fingerprint}"
 
 
-# ==========================================
-# MOCK SENDERS (Replace with Twilio / AWS SES)
-# ==========================================
-def send_sms(mobile: str, otp: str):
-    """Background task to send SMS via Twilio/AWS SNS."""
-    print(f"\n📱 SMS to {mobile} -> OTP: {otp}")
-
-def send_email(email: str, otp: str):
-    """Background task to send Email via AWS SES/Resend."""
-    print(f"\n📧 Email to {email} -> OTP: {otp}\n")
-
-
 def _build_token_response(db: Session, user: User) -> dict:
     membership_query = (
         select(LabMembership)
@@ -88,14 +76,21 @@ def _build_token_response(db: Session, user: User) -> dict:
         db.commit()
         db.refresh(user)
 
-    permissions = list(membership.permissions or []) if membership else []
-    is_owner = "owner" in permissions
+    raw_permissions = list(membership.permissions or []) if membership else []
+    permissions = sorted(expand_lab_permissions(raw_permissions))
+    is_owner = "*" in permissions
+    is_admin = "admin" in raw_permissions or any(
+        permission in permissions for permission in ("manage_users", "manage_lab_settings")
+    )
+    is_reviewer = "reviewer" in raw_permissions or "approve_reports" in permissions
     if user.is_platform_admin:
         role = "Platform Admin"
     elif is_owner:
         role = "Owner"
-    elif any(permission in permissions for permission in ("manage_users", "manage_lab_settings")):
+    elif is_admin:
         role = "Admin"
+    elif is_reviewer:
+        role = "Reviewer"
     elif membership:
         role = "Staff"
     else:
@@ -109,7 +104,7 @@ def _build_token_response(db: Session, user: User) -> dict:
         "default_lab": membership.lab.name if membership else None,
         "default_lab_id": membership.lab_id if membership else None,
         "role": role,
-        "permissions": ["*"] if is_owner else permissions,
+        "permissions": permissions,
         "is_active": user.is_active,
         "is_verified": user.is_verified,
         "is_platform_admin": user.is_platform_admin,
@@ -124,10 +119,49 @@ def _build_token_response(db: Session, user: User) -> dict:
             email=user.email,
             mobile=user.mobile or "",
             is_superadmin=user.is_platform_admin,
+            token_version=user.token_version,
         ),
         "token_type": "bearer",
         "user": user_data,
     }
+
+
+def _has_privileged_access(db: Session, user: User) -> bool:
+    if user.is_platform_admin:
+        return True
+
+    privileged_permissions = {
+        "owner",
+        "admin",
+        "reviewer",
+        "manage_users",
+        "manage_lab_settings",
+        "review_reports",
+        "approve_reports",
+        "release_reports",
+    }
+    memberships = db.execute(
+        select(LabMembership.permissions)
+        .join(Lab, Lab.id == LabMembership.lab_id)
+        .where(
+            LabMembership.user_id == user.id,
+            LabMembership.status == MembershipStatus.ACTIVE,
+            Lab.is_active.is_(True),
+        )
+    ).scalars().all()
+    return any(
+        privileged_permissions.intersection(permissions or [])
+        or {
+            "manage_users",
+            "manage_lab_settings",
+            "review_reports",
+            "approve_reports",
+            "release_reports",
+        }.intersection(
+            expand_lab_permissions(permissions)
+        )
+        for permissions in memberships
+    )
 
 
 # ==========================================
@@ -455,6 +489,12 @@ def google_sign_in(
         )
         db.add(user)
 
+    if _has_privileged_access(db, user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Privileged accounts must sign in with their password and email verification code.",
+        )
+
     try:
         db.commit()
         db.refresh(user)
@@ -552,6 +592,7 @@ def confirm_password_reset(
         )
 
     user.hashed_password = get_password_hash(payload.new_password)
+    user.token_version += 1
     try:
         db.commit()
     except SQLAlchemyError:
@@ -632,7 +673,18 @@ def refresh_access_token(
 
 
 @router.post("/logout")
-async def logout(response: Response):
-    """Clears the refresh token cookie, effectively logging the user out."""
+async def logout(
+    response: Response,
+    db: Session = Depends(get_db),
+    current_token: TokenPayload = Depends(get_current_token_payload),
+):
+    """Revokes all access tokens for this account and clears the refresh cookie."""
+    user = db.execute(
+        select(User).where(User.id == uuid.UUID(current_token.sub))
+    ).scalars().first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account not found.")
+    user.token_version += 1
+    db.commit()
     response.delete_cookie("refresh_token")
     return {"message": "Successfully logged out"}

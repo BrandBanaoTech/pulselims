@@ -84,23 +84,31 @@ api.interceptors.response.use(
     }
 
     const status = error.response.status;
-    const responseData = error.response.data as any;
+    const responseData = error.response.data as { detail?: unknown } | undefined;
 
     // ---------------------------------------------------------
     // FASTAPI ERROR NORMALIZATION
     // Safely extract the error detail (handles both strings and Pydantic arrays)
     // ---------------------------------------------------------
-    const errorDetail = typeof responseData?.detail === 'string' 
-      ? responseData.detail.toLowerCase() 
-      : JSON.stringify(responseData?.detail || '').toLowerCase();
+    const detail = responseData?.detail;
+    const errorCode = typeof detail === 'object'
+      && detail !== null
+      && 'error_code' in detail
+      && typeof detail.error_code === 'string'
+      ? detail.error_code
+      : null;
       
     // ---------------------------------------------------------
     // SCENARIO 3: LAB DELETED (404 or 403)
     // ---------------------------------------------------------
     // Check if the 404 or 403 specifically mentions the lab/workspace being missing.
-    const isLabMissingError = 
-      (status === 403 || status === 404) && 
-      (errorDetail.includes('lab') || errorDetail.includes('workspace') || errorDetail.includes('tenant'));
+    const isLabMissingError =
+      (status === 403 || status === 404) &&
+      (
+        errorCode === 'LAB_DELETED' ||
+        errorCode === 'LAB_SUSPENDED' ||
+        errorCode === 'LAB_ACCESS_REVOKED'
+      );
 
     // Safely check Axios 1.x header normalization (case-insensitive)
     const hasLabIdHeader = originalRequest?.headers && (
@@ -115,7 +123,7 @@ api.interceptors.response.use(
          useAuthStore.getState().setActiveLab(''); 
          
          if (typeof window !== 'undefined' && !window.location.pathname.includes('/onboarding')) {
-           toast.warning("Workspace Unavailable", "This Labspace was deleted or no longer exists.");
+           toast.warning("LabSpace unavailable", "This LabSpace was deleted or no longer exists.");
            window.location.href = '/onboarding';
          }
       }

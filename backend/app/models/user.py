@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Column, String, Boolean, DateTime, Uuid, ForeignKey
+from sqlalchemy import Column, String, Boolean, DateTime, Integer, Uuid, ForeignKey
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -23,6 +23,7 @@ class User(Base):
     is_active = Column(Boolean, default=False, nullable=False)
     is_verified = Column(Boolean, default=False, nullable=False)
     is_platform_admin = Column(Boolean, default=False, nullable=False)
+    token_version = Column(Integer, default=0, nullable=False)
 
     # 🏢 UX ENHANCEMENT: Remembers the user's last or primary workspace
     default_lab_id = Column(Uuid(as_uuid=True), ForeignKey("labs.id", ondelete="SET NULL"), nullable=True)

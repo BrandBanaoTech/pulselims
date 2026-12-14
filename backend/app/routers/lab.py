@@ -30,6 +30,18 @@ def create_lab(
     Creates a new Lab Tenant.
     Enforces a strict 1:1 owner constraint and grants 'owner' rights atomically.
     """
+    existing_membership = db.execute(
+        select(LabMembership.id).where(
+            LabMembership.user_id == current_user.id,
+            LabMembership.status == "ACTIVE",
+        )
+    ).scalar_one_or_none()
+    if existing_membership:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only users without an active lab membership can provision a workspace.",
+        )
+
     # user_uuid = uuid.UUID(current_user.sub)
 
     # 🔒 ENFORCE 1:1 RULE: Ensure user doesn't already own a lab
@@ -109,7 +121,8 @@ def get_my_labs(
         .join(LabMembership, Lab.id == LabMembership.lab_id)
         .where(
             LabMembership.user_id == user_uuid,
-            Lab.is_active == True
+            LabMembership.status == "ACTIVE",
+            Lab.is_active.is_(True),
         )
     )
     
@@ -122,8 +135,7 @@ def get_my_labs(
 # ==========================================
 @router.get("/{lab_id}", response_model=LabResponse, status_code=status.HTTP_200_OK)
 def get_lab_details(
-    # lab_id: uuid.UUID,
-    lab_id: str,
+    lab_id: uuid.UUID,
     db: Session = Depends(get_db),
     # Layer 1 Security (The Bouncer): Pre-checks RBAC permissions
     token_payload: TokenPayload = Depends(require_lab_permission("read_lab_settings"))
@@ -154,7 +166,7 @@ def get_lab_details(
             User.id == user_uuid,
             LabMembership.status == "ACTIVE",
             Lab.is_active == True,
-            Lab.name == lab_id
+            Lab.id == lab_id
         )
     )
     
@@ -175,8 +187,7 @@ def get_lab_details(
 # ==========================================
 @router.patch("/{lab_id}", response_model=LabResponse, status_code=status.HTTP_200_OK)
 def update_lab(
-    # lab_id: uuid.UUID,
-    lab_id: str,
+    lab_id: uuid.UUID,
     lab_update: LabUpdate,
     db: Session = Depends(get_db),
     # Layer 1 Security: Pre-checks RBAC permissions
@@ -209,7 +220,7 @@ def update_lab(
             User.id == user_uuid,
             LabMembership.status == "ACTIVE",
             Lab.is_active == True,
-            Lab.name == lab_id
+            Lab.id == lab_id
         )
     )
     lab = db.execute(stmt).scalars().first()
@@ -220,13 +231,6 @@ def update_lab(
             detail="Laboratory not found or you do not have permission to edit it."
         )
     
-    # 2. Strict RBAC: Only the Owner can modify lab configurations
-    if lab.owner_id != user_uuid:
-        raise HTTPException(
-            status_code=403, 
-            detail="Access Denied: Only the workspace owner can update these settings."
-        )
-
     # 🛡️ SECURE PATCH: Only extract fields the user actually sent
     update_data = lab_update.model_dump(exclude_unset=True)
     
@@ -291,6 +295,12 @@ def delete_lab(
     user_uuid = uuid.UUID(token_payload.sub)
 
     # 2. Fetch the Lab
+    active_lab_id = db.execute(
+        select(User.default_lab_id).where(User.id == user_uuid)
+    ).scalar_one_or_none()
+    if lab_id != active_lab_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lab not found.")
+
     stmt = select(Lab).where(
         Lab.id == lab_id,
         Lab.owner_id == user_uuid

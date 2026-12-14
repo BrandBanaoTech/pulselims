@@ -1,401 +1,519 @@
 "use client";
 
-import { useState, useMemo } from "react";
-import { 
-  Users, Activity, CheckCircle2, HeartPulse
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  Activity,
+  AlertCircle,
+  ArrowDownRight,
+  ArrowRight,
+  ArrowUpRight,
+  Banknote,
+  CalendarDays,
+  Clock3,
+  Download,
+  FlaskConical,
+  HeartPulse,
+  Printer,
+  RefreshCw,
+  Users,
 } from "lucide-react";
+import { dashboardService, type DashboardAnalytics, type DashboardIntakeStatus } from "@/features/dashboard/api/dashboard.service";
+import { useAuthStore } from "@/store/useAuthStore";
 
+type Period = 7 | 30 | 90;
+
+const currency = (amount: number) => new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 2,
+}).format(Number(amount) || 0);
+
+const statusNames: Record<DashboardIntakeStatus, string> = {
+  registered: "New",
+  sample_collected: "Collected",
+  sample_received: "Received",
+  sample_rejected: "Rejected",
+  processing: "Processing",
+  verification: "Verification",
+  ready: "Ready",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+
+const formatDay = (value: string, options: Intl.DateTimeFormatOptions) =>
+  new Date(`${value}T12:00:00`).toLocaleDateString("en-IN", options);
+
+const csvCell = (value: string | number) =>
+  `"${String(value).replaceAll('"', '""')}"`;
 
 export default function DashboardOverviewPage() {
+  const labName = useAuthStore((state) => state.user?.default_lab?.trim()) || "Diagnostic Hub";
+  const [period, setPeriod] = useState<Period>(30);
+  const [analytics, setAnalytics] = useState<DashboardAnalytics | null>(null);
+  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
+  const [refreshKey, setRefreshKey] = useState(0);
 
-      // Derived Analytics
-  // const totalIntake = mockPatients.length;
-  // const pendingReports = mockPatients.filter(p => p.reportStatus === "Pending" || p.reportStatus === "Processing").length;
-  // const completedReports = mockPatients.filter(p => p.reportStatus === "Completed").length;
-  // const totalRevenue = mockPatients.reduce((sum, p) => p.paymentStatus === "Paid" ? sum + p.totalBill : sum, 0);
+  useEffect(() => {
+    let active = true;
+    dashboardService.getAnalytics(period)
+      .then((data) => {
+        if (active) setAnalytics(data);
+      })
+      .catch(() => {
+        if (active) setError("Lab analytics could not be loaded. Check your connection and try again.");
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [period, refreshKey]);
+
+  const metric = analytics?.metrics;
+  const maxActivity = Math.max(
+    1,
+    ...(analytics?.daily_activity.map((day) => Math.max(day.intake_count, day.reports_released)) ?? []),
+  );
+  const maxWorkflow = Math.max(1, ...(analytics?.workflow.map((item) => item.count) ?? []));
+  const maxTest = Math.max(1, ...(analytics?.top_tests.map((item) => item.count) ?? []));
+  const maxCollections = Math.max(
+    1,
+    ...(analytics?.daily_activity.map((day) => Number(day.payments_collected)) ?? []),
+  );
+  const refreshAnalytics = () => {
+    setError("");
+    setIsLoading(true);
+    setRefreshKey((key) => key + 1);
+  };
+  const changePeriod = (days: Period) => {
+    if (days === period) return;
+    setError("");
+    setIsLoading(true);
+    setPeriod(days);
+  };
+  const downloadSummary = () => {
+    if (!analytics) return;
+    const rows: (string | number)[][] = [
+      ["PulseLIMS laboratory summary"],
+      ["Reporting period (days)", analytics.period_days],
+      ["Start date", analytics.start_date],
+      ["End date", analytics.end_date],
+      [],
+      ["Operational summary"],
+      ["New intakes", metric?.intakes_registered ?? 0],
+      ["Reports released", metric?.reports_released ?? 0],
+      ["Active queue", metric?.active_queue ?? 0],
+      ["Ready queue", metric?.ready_queue ?? 0],
+      ["Average turnaround (hours)", metric?.average_turnaround_hours ?? "Unavailable"],
+      [],
+      ["Financial summary (INR)"],
+      ["Payments collected", Number(metric?.payments_collected ?? 0)],
+      ["Outstanding balance", Number(metric?.outstanding_balance ?? 0)],
+      [],
+      ["Daily aggregates"],
+      ["Date", "Payments collected (INR)", "New intakes", "Reports released"],
+      ...analytics.daily_activity.map((day) => [
+        day.date,
+        Number(day.payments_collected),
+        day.intake_count,
+        day.reports_released,
+      ]),
+    ];
+    const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
+    const url = URL.createObjectURL(
+      new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `lab-summary-${analytics.start_date}-to-${analytics.end_date}.csv`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   return (
-    <div className="flex-1 flex flex-col min-h-screen overflow-x-hidden animate-in fade-in duration-500">
-      <main className="flex-1 space-y-8 w-full max-w-7xl mx-auto">
-        
-        {/* ========================================================= */}
-        {/* 1. HERO BANNER (Command Centre)                           */}
-        {/* ========================================================= */}
-        <div className="bg-slate-900 rounded-3xl p-6 md:p-8 text-white shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-8 relative overflow-hidden">
-          {/* Decorative Elements */}
-          <div className="absolute top-0 right-0 w-96 h-96 bg-white/5 rounded-full blur-3xl -mr-20 -mt-20 pointer-events-none"></div>
-          <div className="absolute bottom-0 left-1/3 w-64 h-64 bg-teal-500/20 rounded-full blur-3xl pointer-events-none"></div>
-          
-          <div className="space-y-2 relative z-10 font-sans max-w-2xl">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/10 text-teal-300 text-[10px] font-black uppercase tracking-widest rounded-lg border border-white/10 backdrop-blur-sm">
-              <HeartPulse size={12} className="animate-pulse" /> Live Laboratory Workflow
-            </span>
-            <h2 className="text-2xl md:text-3xl font-black tracking-tight mt-2">Diagnostic Queue Command Centre</h2>
-            <p className="text-sm text-slate-300 font-medium leading-relaxed mt-1">
-              Welcome back, Register patients, route blood samples automatically, input raw metrics to instantly generate signature-ready reports, and manage dispatches.
+    <div aria-busy={isLoading} className="mx-auto w-full max-w-7xl space-y-4 pb-10">
+      <header
+        data-testid="dashboard-hero"
+        className="print:hidden relative isolate flex min-h-[13rem] items-center overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 px-4 py-2 text-white shadow-xl sm:px-7 sm:py-4 xl:px-8"
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-24 -top-28 h-64 w-64 rounded-full bg-teal-400/10 blur-3xl"
+        />
+        <div className="relative grid w-full grid-cols-1 items-center gap-1 sm:grid-cols-[minmax(0,1fr)_minmax(280px,0.55fr)] sm:gap-5">
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.08] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-teal-300 sm:text-[11px]">
+              <Activity size={14} aria-hidden="true" />
+              Lab overview
+            </div>
+            <h1
+              title={labName}
+              className="mt-1.5 min-h-11 max-w-3xl line-clamp-2 break-words text-[1.375rem] font-black leading-[1.375rem] tracking-tight text-white sm:mt-3 sm:min-h-0 sm:text-2xl sm:leading-7 xl:text-[2.1rem] xl:leading-tight"
+            >
+              {labName}
+            </h1>
+            <p className="mt-1 max-w-2xl line-clamp-1 text-xs leading-4 text-slate-300 sm:hidden xl:mt-2 xl:line-clamp-2 xl:block xl:text-[15px] xl:leading-5">
+              Monitor new intakes and released reports, then review the lab&apos;s workload, collections, and turnaround.
             </p>
           </div>
 
-          <div className="flex bg-white/5 backdrop-blur-md rounded-2xl p-5 gap-6 border border-white/10 relative z-10 shrink-0 shadow-inner">
-            <div className="text-center">
-              <p className="text-[10px] text-slate-400 font-black tracking-widest uppercase">Sample Dispatch</p>
-              <p className="text-2xl font-black font-mono mt-1 text-teal-300">88.5%</p>
+          <div
+            role="group"
+            aria-label="Command centre summary"
+            className="grid grid-cols-2 divide-x divide-white/10 rounded-2xl border border-white/10 bg-white/[0.06] p-1.5 backdrop-blur-sm sm:p-3"
+          >
+            <div className="min-w-0 px-2 py-1 sm:px-4 sm:py-1.5">
+              <p className="truncate whitespace-nowrap text-[9px] font-extrabold uppercase tracking-[0.1em] text-slate-400 sm:text-[10px] sm:tracking-[0.06em]">
+                New intakes
+              </p>
+              <p className="mt-0.5 text-xl font-black tabular-nums text-teal-300 sm:mt-1 sm:text-3xl">
+                {analytics ? metric?.intakes_registered ?? 0 : "—"}
+              </p>
+              <p className="mt-0.5 truncate whitespace-nowrap text-[10px] font-medium text-slate-400 sm:mt-1 sm:text-[11px]">
+                Last {period} days
+              </p>
             </div>
-            <div className="w-px bg-white/10"></div>
-            <div className="text-center">
-              <p className="text-[10px] text-slate-400 font-black tracking-widest uppercase">Hours Saved</p>
-              <p className="text-2xl font-black font-mono mt-1 text-teal-300">14.5<span className="text-sm">h</span></p>
+            <div className="min-w-0 px-2 py-1 sm:px-4 sm:py-1.5">
+              <p className="truncate whitespace-nowrap text-[9px] font-extrabold uppercase tracking-[0.1em] text-slate-400 sm:text-[10px] sm:tracking-[0.06em]">
+                Reports released
+              </p>
+              <p className="mt-0.5 text-xl font-black tabular-nums text-teal-300 sm:mt-1 sm:text-3xl">
+                {analytics ? metric?.reports_released ?? 0 : "—"}
+              </p>
+              <p className="mt-0.5 truncate whitespace-nowrap text-[10px] font-medium text-slate-400 sm:mt-1 sm:text-[11px]">
+                Approved and delivered
+              </p>
             </div>
           </div>
         </div>
+      </header>
 
-        {/* ========================================================= */}
-        {/* 2. CLINICAL STATS GRID                                    */}
-        {/* ========================================================= */}
-        {/* <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-          
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm flex items-center gap-5 hover:border-teal-400 hover:shadow-md hover:-translate-y-1 transition-all duration-300">
-            <div className="p-4 bg-teal-50 text-teal-600 rounded-2xl">
-              <Users size={24} strokeWidth={2.5} />
-            </div>
-            <div>
-              <span className="text-xs text-slate-400 font-black uppercase block tracking-wider">Total Patients</span>
-              <span className="text-3xl font-black text-slate-900 leading-tight mt-0.5 block">{totalIntake}</span>
-            </div>
-          </div>
+      <div className="print:hidden flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm" role="group" aria-label="Analytics period">
+            {([7, 30, 90] as const).map((days) => (
+              <button
+                key={days}
+                type="button"
+                aria-pressed={period === days}
+                onClick={() => changePeriod(days)}
+                className={`rounded-lg px-3 py-2 text-xs font-bold transition ${period === days ? "bg-teal-800 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}
+              >
+                {days} days
+              </button>
+            ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {isLoading && analytics && (
+            <span
+              role="status"
+              className="inline-flex items-center gap-1.5 px-2 text-xs font-semibold text-slate-500"
+            >
+              <HeartPulse size={14} className="animate-pulse text-teal-700" aria-hidden="true" />
+              Updating
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={refreshAnalytics}
+            disabled={isLoading}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
+          >
+            {isLoading
+              ? <HeartPulse size={15} className="animate-pulse" aria-hidden="true" />
+              : <RefreshCw size={15} />}
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={downloadSummary}
+            disabled={!analytics || isLoading}
+            className="inline-flex items-center gap-2 rounded-xl bg-teal-800 px-3 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-teal-900 disabled:opacity-50"
+          >
+            <Download size={15} aria-hidden="true" />
+            Download CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            disabled={!analytics || isLoading}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Printer size={15} aria-hidden="true" />
+            Print / Save as PDF
+          </button>
+        </div>
+      </div>
 
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm flex items-center gap-5 hover:border-amber-400 hover:shadow-md hover:-translate-y-1 transition-all duration-300">
-            <div className="p-4 bg-amber-50 text-amber-600 rounded-2xl relative">
-              <Activity size={24} strokeWidth={2.5} />
-              <span className="absolute top-0 right-0 w-3 h-3 rounded-full bg-amber-500 border-2 border-white animate-pulse"></span>
-            </div>
-            <div>
-              <span className="text-xs text-slate-400 font-black uppercase block tracking-wider">Draft Queue</span>
-              <span className="text-3xl font-black text-slate-900 leading-tight mt-0.5 block">{pendingReports}</span>
-            </div>
-          </div>
+      {error && analytics && (
+        <div role="alert" className="print:hidden flex items-center justify-between gap-4 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+          <span className="flex items-center gap-2"><AlertCircle size={17} />{error}</span>
+          <button type="button" onClick={refreshAnalytics} className="font-bold underline">Retry</button>
+        </div>
+      )}
 
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm flex items-center gap-5 hover:border-emerald-400 hover:shadow-md hover:-translate-y-1 transition-all duration-300">
-            <div className="p-4 bg-emerald-50 text-emerald-600 rounded-2xl">
-              <CheckCircle2 size={24} strokeWidth={2.5} />
+      {isLoading && !analytics ? (
+        <div role="status" className="flex min-h-64 items-center justify-center gap-3 rounded-3xl border border-slate-200 bg-white text-sm font-semibold text-slate-600 shadow-sm">
+          <HeartPulse className="animate-pulse text-teal-700" size={20} aria-hidden="true" />
+          Loading your laboratory analytics…
+        </div>
+      ) : analytics ? (
+        <>
+          <section aria-label="Live operations" aria-busy={isLoading} className="print:hidden grid gap-4 sm:grid-cols-3">
+            <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div><p className="text-xs font-bold uppercase tracking-wider text-slate-500">Active queue</p><p className="mt-1 text-2xl font-black text-slate-950">{metric?.active_queue ?? 0}</p></div>
+              <div className="rounded-xl bg-indigo-50 p-3 text-indigo-700"><FlaskConical size={20} /></div>
             </div>
-            <div>
-              <span className="text-xs text-slate-400 font-black uppercase block tracking-wider">Signed Reports</span>
-              <span className="text-3xl font-black text-slate-900 leading-tight mt-0.5 block">{completedReports}</span>
+            <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div><p className="text-xs font-bold uppercase tracking-wider text-slate-500">Ready · pending settlement</p><p className="mt-1 text-2xl font-black text-slate-950">{metric?.ready_queue ?? 0}</p></div>
+              <div className="rounded-xl bg-amber-50 p-3 text-amber-700"><Clock3 size={20} /></div>
             </div>
-          </div>
+            <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div><p className="text-xs font-bold uppercase tracking-wider text-slate-500">Average turnaround</p><p className="mt-1 text-2xl font-black text-slate-950">{metric?.average_turnaround_hours == null ? "—" : `${metric.average_turnaround_hours}h`}</p></div>
+              <div className="rounded-xl bg-teal-50 p-3 text-teal-700"><CalendarDays size={20} /></div>
+            </div>
+          </section>
 
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm flex items-center gap-5 hover:border-blue-400 hover:shadow-md hover:-translate-y-1 transition-all duration-300">
-            <div className="p-4 bg-blue-50 text-blue-600 rounded-2xl">
-              <span className="text-2xl font-black font-mono leading-none">₹</span>
-            </div>
-            <div>
-              <span className="text-xs text-slate-400 font-black uppercase block tracking-wider">Revenue Ledger</span>
-              <span className="text-3xl font-black font-mono text-slate-900 leading-tight mt-0.5 block">
-                {totalRevenue.toLocaleString("en-IN")}
-              </span>
-            </div>
-          </div>
+          <section aria-label="Financial summary" className="print:hidden grid gap-4 sm:grid-cols-2">
+            <MetricCard title="Payments collected" value={currency(metric?.payments_collected ?? 0)} caption="Recorded collections only; older payments are not backfilled" icon={Banknote} tone="emerald" />
+            <MetricCard title="Outstanding balance" value={currency(metric?.outstanding_balance ?? 0)} caption="Across all open, non-cancelled intakes" icon={ArrowDownRight} tone="amber" />
+          </section>
 
-        </div> */}
-      </main>
+          <section aria-label="Financial analytics" className="print:hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-extrabold text-slate-950">Financial analytics</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Daily recorded collections · {formatDay(analytics.start_date, { day: "numeric", month: "short" })} – {formatDay(analytics.end_date, { day: "numeric", month: "short", year: "numeric" })}
+                </p>
+              </div>
+              <p className="text-sm font-bold text-emerald-800">
+                {currency(metric?.payments_collected ?? 0)} collected
+              </p>
+            </div>
+            {analytics.daily_activity.length === 0 || analytics.daily_activity.every((day) => Number(day.payments_collected) <= 0) ? (
+              <EmptyChart message="No recorded collections in this period yet." />
+            ) : (
+              <div className="mt-5 overflow-x-auto pb-2">
+                <div
+                  role="img"
+                  aria-label={`Daily recorded collections from ${analytics.start_date} to ${analytics.end_date}`}
+                  className="flex h-40 min-w-[560px] items-end gap-1 border-b border-slate-100 px-1"
+                >
+                  {analytics.daily_activity.map((day, index) => {
+                    const amount = Number(day.payments_collected);
+                    const showLabel = index === 0 || index === analytics.daily_activity.length - 1 || index === Math.floor(analytics.daily_activity.length / 2);
+                    return (
+                      <div key={day.date} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end">
+                        <span
+                          title={`${formatDay(day.date, { day: "numeric", month: "short" })}: ${currency(amount)}`}
+                          className="w-full max-w-3 rounded-t bg-emerald-500"
+                          style={{ height: amount > 0 ? `${Math.max(8, amount / maxCollections * 100)}%` : 0 }}
+                        />
+                        <span className="mt-2 h-4 text-[9px] font-medium text-slate-400">
+                          {showLabel ? formatDay(day.date, { day: "numeric", month: "short" }) : ""}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            <p className="mt-2 text-[11px] text-slate-400">
+              Only payments recorded in the payment history are included. This view contains aggregate data only.
+            </p>
+          </section>
+
+          <section className="print:hidden grid gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.85fr)]">
+            <article className="min-w-0 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-extrabold text-slate-950">Daily activity</h2>
+                  <p className="mt-1 text-xs text-slate-500">{formatDay(analytics.start_date, { day: "numeric", month: "short" })} – {formatDay(analytics.end_date, { day: "numeric", month: "short", year: "numeric" })}</p>
+                </div>
+                <div className="flex gap-4 text-[11px] font-semibold text-slate-600">
+                  <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-teal-600" />Intakes</span>
+                  <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-indigo-500" />Released</span>
+                </div>
+              </div>
+              {analytics.daily_activity.length === 0 || analytics.daily_activity.every((day) => !day.intake_count && !day.reports_released) ? (
+                <EmptyChart message="No intake or release activity in this period yet." />
+              ) : (
+                <div className="mt-6 overflow-x-auto pb-2">
+                  <div className="flex h-44 min-w-[560px] items-end gap-1 border-b border-slate-100 px-1">
+                    {analytics.daily_activity.map((day, index) => {
+                      const showLabel = index === 0 || index === analytics.daily_activity.length - 1 || index === Math.floor(analytics.daily_activity.length / 2);
+                      return (
+                        <div key={day.date} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end">
+                          <div className="flex h-32 w-full items-end justify-center gap-0.5">
+                            <span title={`${day.intake_count} intakes`} className="w-1/3 max-w-3 rounded-t bg-teal-600" style={{ height: `${day.intake_count ? Math.max(8, day.intake_count / maxActivity * 100) : 0}%` }} />
+                            <span title={`${day.reports_released} reports released`} className="w-1/3 max-w-3 rounded-t bg-indigo-500" style={{ height: `${day.reports_released ? Math.max(8, day.reports_released / maxActivity * 100) : 0}%` }} />
+                          </div>
+                          <span className="mt-2 h-4 text-[9px] font-medium text-slate-400">{showLabel ? formatDay(day.date, { day: "numeric", month: "short" }) : ""}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              <p className="mt-3 text-[11px] text-slate-400">Collections include only payments recorded in the payment history.</p>
+            </article>
+
+            <article className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+              <div className="flex items-center justify-between">
+                <div><h2 className="font-extrabold text-slate-950">LabFlow status</h2><p className="mt-1 text-xs text-slate-500">Current active specimens</p></div>
+                <Link href="/intakes" aria-label="Open patient intake queue" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-teal-800"><ArrowUpRight size={17} /></Link>
+              </div>
+              <div className="mt-5 space-y-3">
+                {analytics.workflow.map((item) => (
+                  <div key={item.status}>
+                    <div className="mb-1 flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-600">{statusNames[item.status]}</span><span className="font-bold tabular-nums text-slate-900">{item.count}</span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                      <div className={`h-full rounded-full ${item.status === "ready" ? "bg-amber-500" : "bg-teal-600"}`} style={{ width: `${item.count ? Math.max(4, item.count / maxWorkflow * 100) : 0}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </article>
+          </section>
+
+          <section className="print:hidden grid gap-5 lg:grid-cols-[0.85fr_1.15fr]">
+            <article className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+              <h2 className="font-extrabold text-slate-950">Top ordered tests</h2>
+              <p className="mt-1 text-xs text-slate-500">Most requested during this period</p>
+              {analytics.top_tests.length === 0 ? <EmptyChart message="Test data will appear as new intakes are registered." /> : (
+                <div className="mt-5 space-y-4">
+                  {analytics.top_tests.map((test) => (
+                    <div key={test.name}>
+                      <div className="mb-1.5 flex justify-between gap-3 text-xs"><span className="truncate font-semibold text-slate-700">{test.name}</span><span className="font-bold text-slate-900">{test.count}</span></div>
+                      <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-gradient-to-r from-teal-700 to-cyan-500" style={{ width: `${Math.max(5, test.count / maxTest * 100)}%` }} /></div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
+
+            <article className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">
+                <div><h2 className="font-extrabold text-slate-950">Recent intakes</h2><p className="mt-1 text-xs text-slate-500">Latest registrations in the selected period</p></div>
+                <Link href="/intakes" className="inline-flex items-center gap-1 text-xs font-bold text-teal-800 hover:text-teal-950">Open queue <ArrowRight size={14} /></Link>
+              </div>
+              {analytics.recent_intakes.length === 0 ? (
+                <div className="px-6 py-10 text-center text-sm text-slate-500">No recent intakes in this period.</div>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {analytics.recent_intakes.map((intake) => (
+                    <li key={intake.id} className="flex items-center justify-between gap-4 px-5 py-3.5 sm:px-6">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-slate-900">{intake.patient_name}</p>
+                        <p className="mt-0.5 truncate font-mono text-[11px] text-slate-500">{intake.accession_number} · {formatDay(intake.intake_date.slice(0, 10), { day: "numeric", month: "short" })}</p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ${intake.status === "ready" ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-700"}`}>{statusNames[intake.status]}</span>
+                        <p className={`mt-1 text-[10px] font-semibold ${intake.balance_due > 0 ? "text-amber-700" : "text-emerald-700"}`}>{intake.balance_due > 0 ? `${currency(intake.balance_due)} due` : intake.payment_status}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </article>
+          </section>
+          <section aria-label="Printable lab summary" className="hidden print:block">
+            <h1 className="text-2xl font-bold text-slate-950">PulseLIMS laboratory summary</h1>
+            <p className="mt-1 text-sm text-slate-600">
+              {analytics.period_days}-day period · {analytics.start_date} through {analytics.end_date}
+            </p>
+            <table className="mt-6 w-full border-collapse text-sm">
+              <tbody>
+                <tr><th colSpan={2} className="border border-slate-300 bg-slate-100 p-2 text-left">Operational summary</th></tr>
+                <tr><td className="border border-slate-300 p-2">New intakes</td><td className="border border-slate-300 p-2">{metric?.intakes_registered ?? 0}</td></tr>
+                <tr><td className="border border-slate-300 p-2">Reports released</td><td className="border border-slate-300 p-2">{metric?.reports_released ?? 0}</td></tr>
+                <tr><td className="border border-slate-300 p-2">Active queue</td><td className="border border-slate-300 p-2">{metric?.active_queue ?? 0}</td></tr>
+                <tr><td className="border border-slate-300 p-2">Ready queue</td><td className="border border-slate-300 p-2">{metric?.ready_queue ?? 0}</td></tr>
+                <tr><td className="border border-slate-300 p-2">Average turnaround (hours)</td><td className="border border-slate-300 p-2">{metric?.average_turnaround_hours ?? "Unavailable"}</td></tr>
+                <tr><th colSpan={2} className="border border-slate-300 bg-slate-100 p-2 text-left">Financial summary (INR)</th></tr>
+                <tr><td className="border border-slate-300 p-2">Payments collected</td><td className="border border-slate-300 p-2">{currency(metric?.payments_collected ?? 0)}</td></tr>
+                <tr><td className="border border-slate-300 p-2">Outstanding balance</td><td className="border border-slate-300 p-2">{currency(metric?.outstanding_balance ?? 0)}</td></tr>
+              </tbody>
+            </table>
+            <h2 className="mt-6 font-bold text-slate-950">Daily aggregates</h2>
+            <table className="mt-2 w-full border-collapse text-xs">
+              <thead><tr>{["Date", "Collections (INR)", "New intakes", "Reports released"].map((heading) => <th key={heading} className="border border-slate-300 bg-slate-100 p-2 text-left">{heading}</th>)}</tr></thead>
+              <tbody>{analytics.daily_activity.map((day) => (
+                <tr key={day.date}>
+                  <td className="border border-slate-300 p-2">{day.date}</td>
+                  <td className="border border-slate-300 p-2">{currency(day.payments_collected)}</td>
+                  <td className="border border-slate-300 p-2">{day.intake_count}</td>
+                  <td className="border border-slate-300 p-2">{day.reports_released}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+            <p className="mt-4 text-xs text-slate-500">Aggregate laboratory metrics only. No patient-identifying details are included.</p>
+          </section>
+        </>
+      ) : (
+        <div role={error ? "alert" : "status"} className="rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-sm">
+          <Activity size={24} className="mx-auto text-slate-400" aria-hidden="true" />
+          <p className="mt-3 text-sm font-semibold text-slate-700">
+            {error || "Analytics are not available right now."}
+          </p>
+          {error && (
+            <button
+              type="button"
+              onClick={refreshAnalytics}
+              className="mt-4 inline-flex min-h-10 items-center rounded-lg bg-teal-800 px-4 py-2 text-sm font-bold text-white transition hover:bg-teal-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+            >
+              Try again
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
+function MetricCard({
+  title,
+  value,
+  caption,
+  icon: Icon,
+  tone,
+}: {
+  title: string;
+  value: string | number;
+  caption: string;
+  icon: typeof Users;
+  tone: "teal" | "blue" | "emerald" | "amber";
+}) {
+  const tones = {
+    teal: "bg-teal-50 text-teal-800 ring-teal-100",
+    blue: "bg-indigo-50 text-indigo-800 ring-indigo-100",
+    emerald: "bg-emerald-50 text-emerald-800 ring-emerald-100",
+    amber: "bg-amber-50 text-amber-800 ring-amber-100",
+  };
+  return (
+    <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{title}</p>
+          <p className="mt-2 break-words text-2xl font-black tracking-tight text-slate-950">{value}</p>
+        </div>
+        <span className={`rounded-xl p-3 ring-1 ${tones[tone]}`}><Icon size={20} /></span>
+      </div>
+      <p className="mt-3 text-[11px] text-slate-500">{caption}</p>
+    </article>
+  );
+}
 
-// "use client";
-
-// import { useState } from "react";
-// import Link from "next/link";
-// import { 
-//   Users, FlaskConical, FileCheck2, TrendingUp, Plus, ArrowRight, 
-//   Clock, Activity, Search, Filter, MoreVertical, AlertCircle, 
-//   CalendarDays, ScanLine, ArrowUpRight, Timer
-// } from "lucide-react";
-
-// // ==========================================
-// // MOCK DATA 
-// // ==========================================
-// const metrics = [
-//   { 
-//     title: "Patients Today", 
-//     value: "142", 
-//     trend: "+12.5%", 
-//     isPositive: true, 
-//     icon: Users,
-//     color: "text-blue-600",
-//     bgColor: "bg-blue-50",
-//     borderColor: "border-blue-200/50"
-//   },
-//   { 
-//     title: "Pending Samples", 
-//     value: "34", 
-//     trend: "-5.2%", 
-//     isPositive: true, 
-//     icon: FlaskConical,
-//     color: "text-amber-600",
-//     bgColor: "bg-amber-50",
-//     borderColor: "border-amber-200/50"
-//   },
-//   { 
-//     title: "Reports Dispatched", 
-//     value: "389", 
-//     trend: "+18.1%", 
-//     isPositive: true, 
-//     icon: FileCheck2,
-//     color: "text-emerald-600",
-//     bgColor: "bg-emerald-50",
-//     borderColor: "border-emerald-200/50"
-//   },
-//   { 
-//     title: "Daily Revenue", 
-//     value: "₹1,24,500", 
-//     trend: "+8.4%", 
-//     isPositive: true, 
-//     icon: TrendingUp,
-//     color: "text-indigo-600",
-//     bgColor: "bg-indigo-50",
-//     borderColor: "border-indigo-200/50"
-//   },
-// ];
-
-// const recentPatients = [
-//   { id: "PT-10024", name: "Rahul Sharma", test: "Complete Blood Count", status: "Processing", priority: "STAT", time: "10:24 AM", tat: "1h 15m" },
-//   { id: "PT-10025", name: "Priya Patel", test: "Lipid Profile", status: "Pending Sample", priority: "Routine", time: "10:45 AM", tat: "4h 30m" },
-//   { id: "PT-10026", name: "Amit Kumar", test: "HbA1c", status: "Completed", priority: "Routine", time: "11:10 AM", tat: "Ready" },
-//   { id: "PT-10027", name: "Sneha Reddy", test: "Thyroid Panel (T3, T4, TSH)", status: "Processing", priority: "Routine", time: "11:30 AM", tat: "2h 45m" },
-//   { id: "PT-10028", name: "Vikram Singh", test: "Liver Function Test", status: "Pending Sample", priority: "Urgent", time: "11:45 AM", tat: "45m" },
-// ];
-
-// const getInitials = (name: string) => {
-//   return name.split(' ').map(n => n[0]).join('').substring(0, 2);
-// };
-
-// export default function DashboardOverviewPage() {
-//   const [searchQuery, setSearchQuery] = useState("");
-
-//   return (
-//     <div className="flex-1 flex flex-col min-h-screen overflow-x-hidden">
-//       <main className="flex-1 p-4 sm:p-6 lg:p-8 space-y-8 w-full max-w-5xl mx-auto">
-//         <div className="space-y-6 animate-fade-in">
-//           {/* INFORMATIVE APP SUMMARY ALERT (Dribbble touch) */}
-//           <div className="bg-slate-800 rounded-2xl p-6 text-white shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative overflow-hidden">
-//             <div className="absolute top-0 right-0 w-96 h-96 bg-white/5 rounded-full blur-3xl -mr-20 -mt-20"></div>
-//             <div className="absolute bottom-0 left-1/3 w-64 h-64 bg-teal-500/10 rounded-full blur-2xl"></div>
-//             <div className="space-y-1.5 relative z-10 font-sans">
-//               <span className="px-2.5 py-1 bg-white/10 text-teal-300 text-[10px] font-bold uppercase tracking-wider rounded-lg border border-white/10">
-//               ⚡ LIVE LABORATORY WORKFLOW
-//               </span>
-//               <h2 className="text-xl md:text-2xl font-bold tracking-tight mt-1.5">Diagnostic Queue Command Centre</h2>
-//               <p className="text-xs text-slate-305 max-w-xl font-medium leading-relaxed mt-0.5">
-//                 Register patients below, route blood samples automatically, input raw metrics to instantly generate signature-ready reports, and share them via manual WhatsApp dispatches.
-//               </p>
-//               </div>
-//             </div>
-//         </div>
-//       </main>
-//     </div>
-    // <div className="space-y-8 pb-12">
-      
-    //   {/* ========================================== */}
-    //   {/* PAGE HEADER & QUICK ACTIONS */}
-    //   {/* ========================================== */}
-    //   <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-    //     <div>
-    //       <div className="flex items-center gap-2 text-teal-600 mb-2">
-    //         <CalendarDays size={14} />
-    //         <span className="text-xs font-black uppercase tracking-widest">
-    //           {new Date().toLocaleDateString('en-IN', { weekday: 'long', month: 'long', day: 'numeric' })}
-    //         </span>
-    //       </div>
-    //       <h2 className="text-3xl font-black text-slate-900 tracking-tight">Clinical Command Center</h2>
-    //       <p className="text-sm font-medium text-slate-500 mt-1">
-    //         Real-time pulse of your laboratory operations and turnaround times.
-    //       </p>
-    //     </div>
-        
-    //     <div className="flex items-center gap-3">
-    //       <button className="hidden sm:flex items-center gap-2 py-3 px-4 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-extrabold rounded-xl shadow-sm transition-all focus:ring-2 focus:ring-slate-200 outline-none">
-    //         <ScanLine size={18} className="text-slate-500" />
-    //         Scan Barcode
-    //       </button>
-    //       <Link
-    //         href="/dashboard/patients/new"
-    //         className="group flex-1 sm:flex-none flex items-center justify-center gap-2 py-3 px-5 bg-teal-600 hover:bg-teal-700 text-white text-sm font-extrabold rounded-xl shadow-lg shadow-teal-500/30 transition-all focus:ring-2 focus:ring-teal-500 focus:ring-offset-2 outline-none"
-    //       >
-    //         <Plus size={18} strokeWidth={2.5} className="transition-transform group-hover:rotate-90" />
-    //         Register Patient
-    //       </Link>
-    //     </div>
-    //   </div>
-
-    //   {/* ========================================== */}
-    //   {/* TOP METRICS GRID */}
-    //   {/* ========================================== */}
-    //   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-    //     {metrics.map((metric, i) => {
-    //       const Icon = metric.icon;
-    //       const delayClass = `delay-[${i * 100}ms]`; 
-          
-    //       return (
-    //         <div 
-    //           key={metric.title} 
-    //           className={`bg-white p-6 rounded-3xl border border-slate-200/60 shadow-sm hover:shadow-xl hover:shadow-slate-200/40 hover:-translate-y-0.5 transition-all duration-300 group animate-in fade-in slide-in-from-bottom-4 fill-mode-both ${delayClass}`}
-    //         >
-    //           <div className="flex items-start justify-between mb-6">
-    //             <div className={`p-3 rounded-2xl border ${metric.bgColor} ${metric.borderColor} transition-transform duration-300 group-hover:scale-110`}>
-    //               <Icon className={metric.color} size={22} strokeWidth={2.5} />
-    //             </div>
-    //             <div className="flex flex-col items-end">
-    //               <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2.5 py-1 rounded-full border ${
-    //                 metric.isPositive 
-    //                   ? "bg-emerald-50 text-emerald-700 border-emerald-200/50" 
-    //                   : "bg-red-50 text-red-700 border-red-200/50"
-    //               }`}>
-    //                 {metric.isPositive ? <ArrowUpRight size={12} strokeWidth={3}/> : null}
-    //                 {metric.trend}
-    //               </span>
-    //               <span className="text-[10px] font-semibold text-slate-400 mt-1 uppercase tracking-wider">vs yesterday</span>
-    //             </div>
-    //           </div>
-    //           <div>
-    //             <h3 className="text-3xl font-black text-slate-900 tracking-tight">{metric.value}</h3>
-    //             <p className="text-sm font-bold text-slate-500 mt-1">{metric.title}</p>
-    //           </div>
-    //         </div>
-    //       );
-    //     })}
-    //   </div>
-
-    //   {/* ========================================== */}
-    //   {/* RECENT PATIENTS DATA GRID (Full Width Now) */}
-    //   {/* ========================================== */}
-    //   <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 delay-300 fill-mode-both">
-    //     <div className="bg-white rounded-3xl border border-slate-200/60 shadow-sm flex flex-col overflow-hidden relative">
-          
-    //       {/* Subtle Top Gradient Line */}
-    //       <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-teal-500 via-emerald-400 to-blue-500 opacity-50"></div>
-
-    //       {/* Table Header Controls */}
-    //       <div className="p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-50/50 mt-1">
-    //         <div>
-    //           <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
-    //             Live Intake Feed
-    //             <span className="flex h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)] animate-pulse"></span>
-    //           </h3>
-    //           <p className="text-xs font-bold text-slate-500 mt-0.5">Showing latest 5 registrations</p>
-    //         </div>
-            
-    //         <div className="flex items-center gap-2">
-    //           <div className="relative">
-    //             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-    //             <input 
-    //               type="text" 
-    //               placeholder="Search ID or Name..." 
-    //               className="pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold w-48 sm:w-64 focus:ring-2 focus:ring-teal-500 outline-none transition-all shadow-sm"
-    //               value={searchQuery}
-    //               onChange={(e) => setSearchQuery(e.target.value)}
-    //             />
-    //           </div>
-    //           <button className="p-2.5 bg-white border border-slate-200 text-slate-600 rounded-xl hover:bg-slate-50 transition-colors shadow-sm focus:ring-2 focus:ring-teal-500 outline-none">
-    //             <Filter size={16} />
-    //           </button>
-    //         </div>
-    //       </div>
-
-    //       {/* Table Body */}
-    //       <div className="flex-1 overflow-x-auto">
-    //         <table className="w-full text-left border-collapse min-w-[700px]">
-    //           <thead>
-    //             <tr className="bg-white border-b border-slate-100">
-    //               <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-wider">Patient Details</th>
-    //               <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-wider">Requested Test</th>
-    //               <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-wider">TAT</th>
-    //               <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-wider">Status</th>
-    //               <th className="px-6 py-4 text-xs font-black text-slate-400 uppercase tracking-wider text-right">Actions</th>
-    //             </tr>
-    //           </thead>
-    //           <tbody className="divide-y divide-slate-50">
-    //             {recentPatients.map((patient) => (
-    //               <tr key={patient.id} className="hover:bg-slate-50/80 transition-colors group cursor-pointer">
-                    
-    //                 {/* Patient ID, Avatar & Name */}
-    //                 <td className="px-6 py-4">
-    //                   <div className="flex items-center gap-3">
-    //                     <div className="w-10 h-10 rounded-full bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-700 font-extrabold text-sm shrink-0">
-    //                       {getInitials(patient.name)}
-    //                     </div>
-    //                     <div className="flex flex-col">
-    //                       <span className="text-sm font-extrabold text-slate-900">{patient.name}</span>
-    //                       <span className="text-xs font-bold text-slate-500 mt-0.5">{patient.id}</span>
-    //                     </div>
-    //                   </div>
-    //                 </td>
-
-    //                 {/* Test & Priority */}
-    //                 <td className="px-6 py-4">
-    //                   <div className="flex flex-col items-start gap-1.5">
-    //                     <span className="text-sm font-bold text-slate-700">{patient.test}</span>
-    //                     {patient.priority === "STAT" && (
-    //                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-red-100 text-red-700 text-[10px] font-black rounded uppercase tracking-wider">
-    //                         <AlertCircle size={10} strokeWidth={3} /> STAT
-    //                       </span>
-    //                     )}
-    //                     {patient.priority === "Urgent" && (
-    //                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-100 text-amber-700 text-[10px] font-black rounded uppercase tracking-wider">
-    //                         Urgent
-    //                       </span>
-    //                     )}
-    //                   </div>
-    //                 </td>
-
-    //                 {/* Turnaround Time (TAT) */}
-    //                 <td className="px-6 py-4">
-    //                    <span className={`inline-flex items-center gap-1.5 text-xs font-black ${
-    //                       patient.tat === 'Ready' ? 'text-emerald-600' : 
-    //                       patient.priority === 'STAT' ? 'text-red-600' : 'text-slate-600'
-    //                    }`}>
-    //                      {patient.tat !== 'Ready' && <Timer size={14} />}
-    //                      {patient.tat}
-    //                    </span>
-    //                 </td>
-
-    //                 {/* Status Badge */}
-    //                 <td className="px-6 py-4">
-    //                   <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold border ${
-    //                     patient.status === 'Completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200/60' :
-    //                     patient.status === 'Processing' ? 'bg-blue-50 text-blue-700 border-blue-200/60' :
-    //                     'bg-slate-100 text-slate-600 border-slate-200/60'
-    //                   }`}>
-    //                     {patient.status === 'Processing' && <Activity size={14} className="animate-pulse" />}
-    //                     {patient.status === 'Pending Sample' && <Clock size={14} />}
-    //                     {patient.status === 'Completed' && <FileCheck2 size={14} />}
-    //                     {patient.status}
-    //                   </span>
-    //                 </td>
-
-    //                 {/* Actions */}
-    //                 <td className="px-6 py-4 text-right">
-    //                   <button className="p-2 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors focus:ring-2 focus:ring-teal-500 outline-none">
-    //                     <MoreVertical size={18} />
-    //                   </button>
-    //                 </td>
-    //               </tr>
-    //             ))}
-    //           </tbody>
-    //         </table>
-    //       </div>
-
-    //       {/* Table Footer CTA */}
-    //       <div className="p-4 border-t border-slate-100 bg-slate-50/80 text-center">
-    //          <Link href="/dashboard/patients" className="text-xs font-black text-teal-600 hover:text-teal-700 inline-flex items-center gap-1.5 uppercase tracking-wider transition-colors">
-    //           View All 142 Patients <ArrowRight size={14} strokeWidth={2.5} />
-    //         </Link>
-    //       </div>
-    //     </div>
-    //   </div>
-
-    // </div>
-  // );
-// }
+function EmptyChart({ message }: { message: string }) {
+  return (
+    <div className="mt-5 flex min-h-28 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-4 text-center">
+      <Activity size={19} className="text-slate-400" />
+      <p className="mt-2 text-xs text-slate-500">{message}</p>
+    </div>
+  );
+}

@@ -2,7 +2,15 @@
 
 export const printComponent = async (
   targetElement: HTMLElement | null,
-  options: { pageTitle?: string; pageSize?: string; margin?: string } = {}
+  options: {
+    pageTitle?: string;
+    pageSize?: string;
+    margin?: string;
+    includeHeader?: boolean;
+    includeFooter?: boolean;
+    topReservedMm?: number;
+    bottomReservedMm?: number;
+  } = {}
 ) => {
   if (!targetElement) {
     throw new Error("Report content is not available for printing.");
@@ -58,7 +66,28 @@ export const printComponent = async (
     `;
     iframeDoc.head.appendChild(printCss);
 
-    const clone = targetElement.cloneNode(true);
+    const clone = targetElement.cloneNode(true) as HTMLElement;
+    if (options.includeHeader !== undefined) {
+      clone.dataset.printHeader = String(options.includeHeader);
+    }
+    if (options.includeFooter !== undefined) {
+      clone.dataset.printFooter = String(options.includeFooter);
+    }
+    if (options.topReservedMm !== undefined) {
+      clone.style.paddingTop = `${options.topReservedMm}mm`;
+    }
+    if (options.bottomReservedMm !== undefined) {
+      clone.style.paddingBottom = `${options.bottomReservedMm}mm`;
+    }
+    const sourceInputs = targetElement.querySelectorAll("input");
+    const clonedInputs = clone.querySelectorAll("input");
+    sourceInputs.forEach((input, index) => {
+      const clonedInput = clonedInputs[index];
+      if (clonedInput) {
+        clonedInput.value = input.value;
+        clonedInput.checked = input.checked;
+      }
+    });
     iframeDoc.body.appendChild(clone);
 
     if (iframeDoc.fonts) {

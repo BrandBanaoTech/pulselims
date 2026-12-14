@@ -1,0 +1,148 @@
+{
+  "metadata": {
+    "title": "Dokumentasi | PulseLIMS",
+    "description": "Panduan praktis untuk penerimaan pasien di laboratorium, pelacakan spesimen, persetujuan laporan, berbagi secara terlindungi, dan pemeriksaan peluncuran.",
+    "openGraphTitle": "Dokumentasi PulseLIMS",
+    "openGraphDescription": "Siapkan dan operasikan LabFlow dengan panduan yang jelas dan praktis."
+  },
+  "navDocumentation": "Dokumentasi",
+  "home": "Beranda",
+  "hero": {
+    "eyebrow": "Dokumentasi",
+    "title": "Panduan praktis untuk menjalankan LabSpace Anda",
+    "description": "Mulailah dari pengaturan laboratorium, lalu ikuti alur dari penerimaan, penanganan spesimen, persetujuan laporan, hingga penyampaian.",
+    "tags": ["Penyiapan LabSpace", "Pelacakan spesimen", "Tata kelola laporan", "Pemeriksaan operasional"]
+  },
+  "languagePicker": "Baca panduan ini dalam bahasa lain",
+  "languageDraftLabel": "Draf",
+  "languageReviewNote": "Draf terjemahan mesin: minta peninjau fasih yang memahami bidang laboratorium memeriksa panduan ini sebelum Anda mengandalkannya.",
+  "contentsTitle": "Di halaman ini",
+  "sections": [
+    {
+      "id": "setup-lab",
+      "eyebrow": "01 · LabSpace",
+      "title": "Siapkan LabSpace Anda",
+      "listType": "ordered",
+      "items": [
+        "Buat LabSpace dengan akun pemilik bernama dan kata sandi yang kuat serta unik.",
+        "Lengkapi identitas laboratorium, kontak, zona waktu, alamat, logo, dan pengaturan templat laporan.",
+        "Undang staf dan peninjau dengan akses minimum yang diperlukan untuk tugas mereka.",
+        "Latih alur LabFlow menggunakan data sintetis sebelum memasukkan informasi pasien yang sebenarnya."
+      ],
+      "callout": {
+        "tone": "info",
+        "text": "Simpan kredensial produksi dan token penyedia email di pengelola rahasia yang disetujui. Jangan menyalinnya ke tiket, data contoh, atau panduan ini."
+      }
+    },
+    {
+      "id": "configure-tests",
+      "eyebrow": "02 · Katalog diagnostik",
+      "title": "Atur detail tes sebelum membuat laporan",
+      "paragraphs": [
+        "Di Katalog Diagnostik, tinjau setiap tes dan parameter yang digunakan laboratorium Anda. Tetapkan satuan, nilai atau rentang rujukan, jenis hasil, status wajib, dan status aktif yang sesuai dengan prosedur laboratorium yang disetujui serta metode alat analisis.",
+        "Jangan menyalin rentang umum sebelum memastikan kesesuaiannya dengan metode dan populasi pasien Anda. PulseLIMS menyimpan satuan dan rentang rujukan yang dikonfigurasi bersama versi laporan sehingga perubahan katalog di kemudian hari tidak mengubah laporan yang sudah dirilis secara diam-diam."
+      ],
+      "callout": {
+        "tone": "warning",
+        "text": "Jika laporan yang sudah dirilis tidak memiliki konteks penting, perbaiki konfigurasi dan buat amandemen. Jangan mengedit versi yang sudah dirilis atau memperkirakan satuan maupun rentang rujukan setelahnya."
+      }
+    },
+    {
+      "id": "register-intakes",
+      "eyebrow": "03 · Penerimaan pasien",
+      "title": "Daftarkan dan perbarui penerimaan",
+      "paragraphs": [
+        "Buka Patient Intakes lalu pilih New Intake. Periksa data pasien, tes yang diminta, dokter perujuk, prioritas, dan informasi pembayaran sebelum menyimpan. Nomor akses adalah pengenal yang dapat diandalkan untuk label, pencarian antrean, dan pencarian laporan.",
+        "Detail penerimaan dapat diperbaiki selama pesanan masih berada dalam status operasional yang dapat diedit. Catatan yang selesai bersifat hanya-baca; gunakan proses koreksi atau amandemen yang tersedia, bukan mengubah catatan yang telah difinalisasi."
+      ]
+    },
+    {
+      "id": "track-specimens",
+      "eyebrow": "04 · Pelacakan spesimen",
+      "title": "Catat setiap serah terima sampel",
+      "paragraphs": [
+        "Gunakan menu tindakan penerimaan untuk mencetak label kode batang. Catat pengambilan dan penerimaan saat benar-benar terjadi, lalu pindahkan sampel melalui pemrosesan dan verifikasi. Status harus memberi tahu petugas berikutnya tindakan yang diharapkan."
+      ],
+      "listType": "unordered",
+      "items": [
+        "Pengambilan dan waktu pengambilan",
+        "Penerimaan di laboratorium",
+        "Penanggung jawab pemrosesan",
+        "Verifikasi dan penyelesaian"
+      ],
+      "afterList": [
+        "Jika sampel ditolak, pilih alasan paling spesifik yang tersedia dan ikuti prosedur pengambilan ulang laboratorium Anda. Peringatan waktu penyelesaian adalah pengingat operasional, bukan penilaian urgensi klinis."
+      ]
+    },
+    {
+      "id": "report-lifecycle",
+      "eyebrow": "05 · Pengendalian laporan",
+      "title": "Tinjau, setujui, dan rilis laporan",
+      "cards": [
+        { "title": "Draf", "description": "Masukkan hasil dan catatan khusus laporan, lalu simpan perubahan sebagai draf." },
+        { "title": "Ditinjau", "description": "Peninjau mencatat bahwa hasil siap untuk disetujui." },
+        { "title": "Disetujui", "description": "Penyetuju yang berwenang menerima versi laporan ini." },
+        { "title": "Dirilis", "description": "Versi menjadi tidak dapat diubah dan dapat dicetak atau dibagikan." }
+      ],
+      "afterList": [
+        "Setiap versi memiliki riwayat audit yang mencatat pelaku dan waktu. Jika hasil yang sudah dirilis perlu diubah, buat versi amandemen yang mempertahankan catatan rilis dan hubungan dengan versi sebelumnya. Ikuti prosedur peninjauan dan persetujuan independen laboratorium Anda."
+      ]
+    },
+    {
+      "id": "share-reports",
+      "eyebrow": "06 · Penyampaian",
+      "title": "Bagikan laporan dengan hati-hati",
+      "paragraphs": [
+        "Hanya laporan yang sudah dirilis yang dapat dibagikan. Pastikan otorisasi pasien, pilih pasien atau dokter perujuk yang dituju, dan verifikasi alamat penerima sebelum membuat tautan terlindungi. Tautan akan kedaluwarsa dan dapat dicabut oleh staf laboratorium.",
+        "Kode akses dikirim melalui email. WhatsApp membuka pesan yang dikendalikan pengguna dan hanya berisi tautan terlindungi; kode tetap dikirim kepada penerima melalui email. Jangan pernah mengirim isi laporan atau kode akses melalui pesan yang tidak terlindungi."
+      ]
+    },
+    {
+      "id": "subscriptions",
+      "eyebrow": "07 · Paket dan penagihan",
+      "title": "Ajukan paket dan gunakan kupon",
+      "paragraphs": [
+        "Paket yang dipublikasikan menampilkan harga bulanan dan tahunan dalam INR. Pemilik LabSpace dapat mengajukan langganan dari Billing, memvalidasi kupon yang memenuhi syarat, dan meninjau jumlah setelah diskon sebelum mengirimkan permintaan. Permintaan tetap tertunda sampai administrator memverifikasi pembayaran secara terpisah dan mencatat periode penagihan. Hubungi administrator penagihan untuk petunjuk pembayaran. PulseLIMS tidak mengumpulkan detail kartu, membuat faktur, atau memperpanjang langganan secara otomatis.",
+        "Harga paket disimpan untuk setiap permintaan; perubahan paket tidak mengubah permintaan yang sudah ada. Kode kupon diperiksa di server untuk status aktif, kedaluwarsa, kelayakan paket, dan batas penukaran. Jangan masukkan informasi pasien yang sensitif ke referensi pembayaran."
+      ]
+    },
+    {
+      "id": "health-recovery",
+      "eyebrow": "08 · Operasional",
+      "title": "Periksa kesehatan layanan dan pemulihan",
+      "endpoints": [
+        { "path": "/health", "description": "memastikan proses API merespons." },
+        { "path": "/health/ready", "description": "memeriksa konektivitas basis data." }
+      ],
+      "paragraphs": [
+        "Respons kesiapan tidak menggantikan pemantauan penyedia basis data, pengiriman email, atau frontend.",
+        "Buat cadangan menggunakan proses yang direkomendasikan penyedia basis data terkelola dan latih pemulihan di lingkungan staging yang terisolasi. Verifikasi integritas data dan perilaku aplikasi setelah pemulihan. Tugas pencadangan tanpa latihan pemulihan yang berhasil bukanlah rencana pemulihan yang teruji."
+      ]
+    },
+    {
+      "id": "launch-checklist",
+      "eyebrow": "09 · Sebelum peluncuran",
+      "title": "Daftar periksa peluncuran praktis",
+      "listType": "checklist",
+      "items": [
+        "Konfigurasikan origin HTTPS dan URL frontend publik.",
+        "Uji pendaftaran, pemulihan kata sandi, penerimaan, dan rilis laporan.",
+        "Pastikan email terkirim dan kode akses untuk berbagi terlindungi berfungsi.",
+        "Latih pemulihan cadangan di staging.",
+        "Tinjau izin peran sesuai tanggung jawab staf yang sebenarnya.",
+        "Konfirmasikan satuan tes dan rentang rujukan dengan pimpinan laboratorium.",
+        "Tinjau retensi, persetujuan, dan prosedur tanggap insiden.",
+        "Latih staf dengan data sintetis sebelum menggunakan sistem di produksi."
+      ],
+      "callout": {
+        "tone": "info",
+        "text": "PulseLIMS sendiri tidak menetapkan sertifikasi regulasi atau kesiapan produksi. Minta pemangku kepentingan kepatuhan dan laboratorium yang berkualifikasi memvalidasi persyaratan khusus penerapan Anda."
+      }
+    }
+  ],
+  "cta": {
+    "title": "Perlu titik awal?",
+    "description": "Buat LabSpace dan konfigurasikan bersama tim laboratorium Anda.",
+    "button": "Buat LabSpace"
+  }
+}

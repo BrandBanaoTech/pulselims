@@ -4,7 +4,7 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { isAxiosError } from "axios";
-import { AlertTriangle, ArrowLeft, Eye, EyeOff, Loader2, Mail, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Eye, EyeOff, HeartPulse, Mail, ShieldCheck } from "lucide-react";
 import { authService } from "../api/auth.service";
 import { toast } from "@/lib/toast";
 
@@ -219,7 +219,7 @@ export function PasswordResetForm() {
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-teal-500/30 transition-all hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:opacity-60 disabled:shadow-none"
         >
           {isLoading ? (
-            <><Loader2 className="animate-spin" size={18} /> Processing...</>
+            <><HeartPulse className="animate-pulse" size={18} aria-hidden="true" /> Processing…</>
           ) : isCodeSent ? "Reset password" : "Send reset code"}
         </button>
 

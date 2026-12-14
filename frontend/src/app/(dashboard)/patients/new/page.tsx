@@ -12,7 +12,7 @@ import {
   MapPin, 
   Droplet, 
   Save, 
-  Loader2, 
+  HeartPulse,
   ArrowLeft, 
   AlertTriangle 
 } from "lucide-react";
@@ -223,7 +223,7 @@ export default function NewPatientPage() {
             disabled={isSubmitting || !isValid}
             className="group flex items-center gap-2 py-4 px-8 bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm rounded-xl transition-all shadow-lg shadow-teal-500/30 disabled:opacity-50 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed"
           >
-            {isSubmitting ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />}
+            {isSubmitting ? <HeartPulse className="animate-pulse" size={18} aria-hidden="true" /> : <Save size={18} />}
             {isSubmitting ? "Registering..." : "Register & Continue"}
           </button>
         </div>

@@ -5,7 +5,7 @@ import {
   Search, Plus, MoreHorizontal, FileEdit, Copy, Trash2, 
   X, FlaskConical, Microscope, Droplets, Dna, 
   TestTubes, ShieldCheck, Clock, Settings2,
-  Globe, FileSignature, CheckCircle2, Zap, Info, Coffee, PowerOff, Loader2, AlertCircle
+  Globe, FileSignature, CheckCircle2, Zap, Info, Coffee, PowerOff, HeartPulse, AlertCircle
 } from "lucide-react";
 
 // ⚠️ ZUSTAND STORE INTEGRATION (Using your exact store)
@@ -122,6 +122,17 @@ const getReferenceIntervalLabel = (parameter: TestParameter) => {
   return "";
 };
 
+const getUniqueTestCode = (baseCode: string, reservedCodes: Set<string>) => {
+  const normalizedCode = baseCode.trim().toUpperCase().replace(/\s+/g, "-").slice(0, 20);
+  if (!reservedCodes.has(normalizedCode)) return normalizedCode;
+
+  for (let suffix = 2; ; suffix += 1) {
+    const suffixText = `-${suffix}`;
+    const candidate = `${normalizedCode.slice(0, 20 - suffixText.length)}${suffixText}`;
+    if (!reservedCodes.has(candidate)) return candidate;
+  }
+};
+
 export function TestDictionaryTab() {
   // ==========================================
   // AUTH & BRANDING STATE
@@ -135,6 +146,7 @@ export function TestDictionaryTab() {
   // COMPONENT STATE
   // ==========================================
   const [localTests, setLocalTests] = useState<LabTest[]>([]);
+  const [reservedTestCodes, setReservedTestCodes] = useState<Set<string>>(new Set());
   const [isFetchingLocal, setIsFetchingLocal] = useState(true);
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -170,20 +182,36 @@ export function TestDictionaryTab() {
   // ==========================================
   // FETCH LOCAL LAB TESTS (FastAPI GET)
   // ==========================================
-  const fetchLocalTests = useCallback(async (): Promise<LabTest[]> => {
-    if (!token) return [];
-    const res = await fetch(`${API_BASE_URL}/tests`, { headers: authHeaders });
-    if (!res.ok) throw new Error("Failed to load active tests");
-    return res.json() as Promise<LabTest[]>;
+  const fetchLocalTests = useCallback(async (): Promise<{ tests: LabTest[]; reservedCodes: Set<string> }> => {
+    if (!token) return { tests: [], reservedCodes: new Set() };
+    const [activeResponse, inactiveResponse] = await Promise.all([
+      fetch(`${API_BASE_URL}/tests?is_active=true`, { headers: authHeaders }),
+      fetch(`${API_BASE_URL}/tests?is_active=false`, { headers: authHeaders }),
+    ]);
+    if (!activeResponse.ok || !inactiveResponse.ok) {
+      throw new Error("Failed to load lab tests");
+    }
+
+    const [activeTests, inactiveTests] = await Promise.all([
+      activeResponse.json() as Promise<LabTest[]>,
+      inactiveResponse.json() as Promise<LabTest[]>,
+    ]);
+    return {
+      tests: activeTests,
+      reservedCodes: new Set(
+        [...activeTests, ...inactiveTests].map((test) => test.code.trim().toUpperCase())
+      ),
+    };
   }, [token, authHeaders]);
 
   useEffect(() => {
     let active = true;
     const loadTests = async () => {
       try {
-        const tests = await fetchLocalTests();
+        const { tests, reservedCodes } = await fetchLocalTests();
         if (active) {
           setLocalTests(tests);
+          setReservedTestCodes(reservedCodes);
           setLocalError(null);
         }
       } catch (err: unknown) {
@@ -202,7 +230,9 @@ export function TestDictionaryTab() {
 
   const refreshLocalTests = async () => {
     try {
-      setLocalTests(await fetchLocalTests());
+      const { tests, reservedCodes } = await fetchLocalTests();
+      setLocalTests(tests);
+      setReservedTestCodes(reservedCodes);
       setLocalError(null);
     } catch (err: unknown) {
       setLocalError(err instanceof Error ? err.message : "Failed to load local tests.");
@@ -326,12 +356,14 @@ export function TestDictionaryTab() {
     }
   }, [isDrawerOpen]);
 
-  const chooseGlobalTest = (test: MasterCatalogTest | null) => {
+  const chooseGlobalTest = (test: MasterCatalogTest | null, isEditing = false) => {
     setSelectedGlobalTest(test);
     setIsPreviewEditing(false);
     if (!test) return;
 
-    setLocalTestCode(test.shortCode);
+    setLocalTestCode(
+      isEditing ? test.shortCode : getUniqueTestCode(test.shortCode, reservedTestCodes)
+    );
     setEditPrice(test.defaultPrice);
     setEditTat(test.defaultTat);
     setEditGuidelines(test.clinicalGuidelines);
@@ -398,6 +430,7 @@ export function TestDictionaryTab() {
           ? prev.map((test) => (test.id === editingLabTestId ? savedTest : test))
           : [savedTest, ...prev]
       );
+      setReservedTestCodes((prev) => new Set(prev).add(savedTest.code.trim().toUpperCase()));
       setIsPreviewEditing(false);
       setIsDrawerOpen(false);
     } catch (err: unknown) {
@@ -430,7 +463,7 @@ export function TestDictionaryTab() {
     try {
       const payload = {
         master_test_id: test.master_test_id,
-        code: `${test.code}-COPY`,
+        code: getUniqueTestCode(`${test.code}-COPY`, reservedTestCodes),
         name: `${test.name} (Copy)`,
         department: test.department,
         sample_type: test.sample_type,
@@ -457,6 +490,7 @@ export function TestDictionaryTab() {
       if (!res.ok) throw new Error("Failed to duplicate");
       const duplicated = await res.json();
       setLocalTests(prev => [duplicated, ...prev]);
+      setReservedTestCodes((prev) => new Set(prev).add(duplicated.code.trim().toUpperCase()));
       setOpenDropdownId(null);
     } catch (err) {
       console.error("Failed to duplicate test", err);
@@ -578,7 +612,7 @@ export function TestDictionaryTab() {
         
         {isFetchingLocal ? (
           <div className="flex flex-col items-center justify-center h-64 text-slate-400">
-            <Loader2 size={24} className="animate-spin mb-2" />
+            <HeartPulse size={24} className="animate-pulse mb-2" aria-hidden="true" />
             <p className="text-sm font-medium">Loading Lab Dictionary...</p>
           </div>
         ) : localError ? (
@@ -700,7 +734,7 @@ export function TestDictionaryTab() {
                               pdfResultFields: test.pdf_result_fields || [],
                               parameters: test.parameters || [],
                               source: test.master_test_id ? "Curated" : "NIH-API"
-                            });
+                            }, true);
                             setEditingLabTestId(test.id);
                             setFormIsActive(test.is_active);
                             setIsDrawerOpen(true);
@@ -784,7 +818,7 @@ export function TestDictionaryTab() {
                       onChange={(e) => handleGlobalSearchChange(e.target.value)}
                     />
                     {isSearchingApi && (
-                      <Loader2 size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-teal-600 animate-spin" />
+                      <HeartPulse size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-teal-600 animate-pulse" aria-hidden="true" />
                     )}
                   </div>
 
@@ -872,11 +906,11 @@ export function TestDictionaryTab() {
                         className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-300 hover:text-teal-700"
                       >
                         {isPreviewEditing ? <CheckCircle2 size={13} /> : <FileEdit size={13} />}
-                        {isPreviewEditing ? "Done editing" : "Edit preview"}
+                        {isPreviewEditing ? "Done editing" : "Edit parameters"}
                       </button>
                     </div>
                     <p className="mb-3 text-[10px] text-slate-500">
-                      Edit the test name and report parameters here. Use the include checkboxes to control which parameters appear in this lab&apos;s reports.
+                      Set a lab-verified unit and reference interval for each parameter. Saved values appear in result entry and printed reports. Catalog values are suggestions; verify them for your lab&apos;s method and patient population.
                     </p>
                     
                     <div className="bg-white p-5 rounded-lg shadow-sm border border-slate-200 font-sans mx-auto max-w-[500px]">
@@ -957,6 +991,7 @@ export function TestDictionaryTab() {
                                         aria-label={`${parameter.name} unit`}
                                         value={override?.unit || ""}
                                         placeholder={parameter.unit || "Enter lab-verified unit"}
+                                        maxLength={50}
                                         onChange={(event) => setParameterOverrides((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, unit: event.target.value } : item))}
                                         className="w-full min-w-14 rounded border border-slate-200 px-1.5 py-1 text-[10px] text-slate-800"
                                       />
@@ -970,6 +1005,7 @@ export function TestDictionaryTab() {
                                         aria-label={`${parameter.name} reference interval`}
                                         value={override?.reference_value || ""}
                                         placeholder={getReferenceIntervalLabel(parameter) || "Enter lab-verified interval"}
+                                        maxLength={100}
                                         onChange={(event) => setParameterOverrides((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, reference_value: event.target.value } : item))}
                                         className="w-full min-w-20 rounded border border-slate-200 px-1.5 py-1 text-right text-[10px] text-slate-800"
                                       />
@@ -1077,7 +1113,7 @@ export function TestDictionaryTab() {
                     Cancel
                   </button>
                   <button onClick={handleSaveToDictionary} disabled={isSaving} className="px-4 sm:px-6 py-2.5 text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-lg shadow-sm transition-all active:scale-95 outline-none flex items-center gap-2 disabled:opacity-50">
-                    {isSaving ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} strokeWidth={2.5}/>}
+                    {isSaving ? <HeartPulse size={16} className="animate-pulse" aria-hidden="true" /> : <CheckCircle2 size={16} strokeWidth={2.5}/>}
                     Save Test
                   </button>
                 </div>

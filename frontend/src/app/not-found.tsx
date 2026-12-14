@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Search, ArrowLeft, HeartPulse } from "lucide-react";
+import { ArrowLeft, BookOpenCheck, HeartPulse } from "lucide-react";
 
 export default function NotFound() {
   return (
@@ -22,26 +22,25 @@ export default function NotFound() {
           Page not found
         </h2>
         <p className="text-slate-500 font-medium max-w-sm mb-10 leading-relaxed">
-          The clinical data or lab module you are looking for has been moved or does not exist in this workspace.
+          The clinical data or lab module you are looking for has been moved or does not exist in this LabSpace.
         </p>
 
-        {/* Actions */}
-        {/* <div className="flex items-center gap-4">
+        <div className="flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
           <Link
-            href="/dashboard"
-            className="flex items-center gap-2 py-3 px-6 bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm rounded-xl transition-all shadow-lg shadow-teal-500/30"
+            href="/"
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-teal-800 sm:w-auto"
           >
-            <ArrowLeft size={18} />
-            Return to Dashboard
+            <ArrowLeft size={17} aria-hidden="true" />
+            Return home
           </Link>
           <Link
-            href="/dashboard/support"
-            className="flex items-center gap-2 py-3 px-6 bg-white border border-slate-200 hover:border-slate-300 text-slate-600 hover:text-slate-900 font-extrabold text-sm rounded-xl transition-all"
+            href="/docs"
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-700 transition hover:border-teal-300 hover:text-teal-900 sm:w-auto"
           >
-            <Search size={18} />
-            Contact Support
+            <BookOpenCheck size={17} aria-hidden="true" />
+            Browse documentation
           </Link>
-        </div> */}
+        </div>
       </div>
       
       {/* Footer Branding */}

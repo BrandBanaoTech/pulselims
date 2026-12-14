@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, Loader2, Plus, Printer, Save, Trash2 } from "lucide-react";
+import { CheckCircle2, HeartPulse, Plus, Printer, Save, Trash2 } from "lucide-react";
 import { labService, LabResponse } from "@/features/labs/api/lab.service";
 import {
   DEFAULT_REPORT_TEMPLATE_SETTINGS,
@@ -358,7 +358,7 @@ export function ReportTemplates({ labData }: ReportTemplatesProps) {
           disabled={isSaving || !hasChanges}
           className="inline-flex items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+          {isSaving ? <HeartPulse size={16} className="animate-pulse" aria-hidden="true" /> : <Save size={16} />}
           Save report settings
         </button>
       </footer>

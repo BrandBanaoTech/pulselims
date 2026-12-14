@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { FormEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
@@ -13,7 +12,7 @@ import { GoogleSignInButton } from "./GoogleSignInButton";
 import { LegalPoliciesModal, type LegalDocumentId } from "./LegalPoliciesModal";
 import { PhoneCountrySelector } from "./PhoneCountrySelector";
 import { registerFormSchema, RegisterFormValues } from "../schemas/register.schema";
-import { Loader2, AlertTriangle, ArrowRight, ArrowLeft, ShieldCheck, Mail, Eye, EyeOff } from "lucide-react"; 
+import { HeartPulse, AlertTriangle, ArrowRight, ArrowLeft, ShieldCheck, Mail, Eye, EyeOff } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { defaultPhoneCountry, parseNationalPhoneNumber, type PhoneCountryOption } from "@/lib/phone";
 
@@ -153,25 +152,12 @@ export function RegistrationWizard() {
 
       await authService.registerOwner(payload);
       toast.success("Registration successful. Please sign in.");
-      router.push("/login");
+      router.replace("/login");
 
     } catch (error: unknown) {
       setGlobalError(parseApiError(error, "Verification failed. Please ensure your OTP is correct."));
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const submitRegistrationForm = async (event: FormEvent<HTMLFormElement>) => {
-    if (isRequestingRef.current) {
-      event.preventDefault();
-      return;
-    }
-    isRequestingRef.current = true;
-    try {
-      await handleSubmit(onSubmitFinal)(event);
-    } finally {
-      isRequestingRef.current = false;
     }
   };
 
@@ -219,7 +205,7 @@ export function RegistrationWizard() {
         </div>
       )}
 
-      <form onSubmit={submitRegistrationForm} className="space-y-5">
+      <form onSubmit={handleSubmit(onSubmitFinal)} className="space-y-5">
         
         {/* ================= STEP 1 FIELDS ================= */}
         <div className={currentStep === 1 ? "block space-y-5" : "hidden"}>
@@ -329,7 +315,7 @@ export function RegistrationWizard() {
             className="w-full flex items-center justify-center gap-2 py-3.5 px-4 bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm rounded-xl transition-all shadow-lg shadow-teal-500/30 disabled:opacity-50 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed mt-2 group"
           >
             {isLoading ? (
-              <Loader2 className="animate-spin" size={18} />
+              <HeartPulse className="animate-pulse" size={18} aria-hidden="true" />
             ) : (
               "Continue to Verify Email"
             )}
@@ -392,7 +378,7 @@ export function RegistrationWizard() {
               disabled={isLoading || !isStep2Valid}
               className="w-2/3 flex items-center justify-center gap-2 py-3.5 px-4 bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm rounded-xl transition-all shadow-lg shadow-teal-500/30 disabled:opacity-50 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed"
             >
-              {isLoading ? <Loader2 className="animate-spin" size={18} /> : "Complete Setup"}
+              {isLoading ? <HeartPulse className="animate-pulse" size={18} aria-hidden="true" /> : "Complete Setup"}
             </button>
           </div>
         </div>

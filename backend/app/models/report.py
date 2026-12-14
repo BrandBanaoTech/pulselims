@@ -66,13 +66,23 @@ class LabReport(Base):
         Uuid(as_uuid=True),
         ForeignKey("intakes.id", ondelete="CASCADE"),
         nullable=False,
-        unique=True,
+    )
+    version_number = Column(Integer, nullable=False, default=1)
+    amended_from_id = Column(
+        Uuid(as_uuid=True),
+        ForeignKey("lab_reports.id", ondelete="RESTRICT"),
+        nullable=True,
     )
     status = Column(String(16), nullable=False, default="draft")
     clinical_notes = Column(Text, nullable=True)
     created_by_id = Column(Uuid(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    updated_by_id = Column(Uuid(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    reviewed_by_id = Column(Uuid(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
     approved_by_id = Column(Uuid(as_uuid=True), ForeignKey("users.id"), nullable=True)
     approved_at = Column(DateTime(timezone=True), nullable=True)
+    released_by_id = Column(Uuid(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    released_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -83,17 +93,51 @@ class LabReport(Base):
     intake = relationship("Intake")
     lab = relationship("Lab")
     created_by = relationship("User", foreign_keys=[created_by_id])
+    updated_by = relationship("User", foreign_keys=[updated_by_id])
+    reviewed_by = relationship("User", foreign_keys=[reviewed_by_id])
     approved_by = relationship("User", foreign_keys=[approved_by_id])
+    released_by = relationship("User", foreign_keys=[released_by_id])
+    amended_from = relationship("LabReport", remote_side=[id], foreign_keys=[amended_from_id])
     results = relationship(
         "LabReportResult",
         back_populates="report",
         cascade="all, delete-orphan",
         order_by="LabReportResult.display_order",
     )
+    audit_events = relationship(
+        "ReportVersionEvent",
+        cascade="all, delete-orphan",
+        order_by="ReportVersionEvent.created_at",
+    )
 
     __table_args__ = (
-        CheckConstraint("status IN ('draft', 'approved')", name="ck_lab_report_status"),
+        CheckConstraint(
+            "status IN ('draft', 'reviewed', 'approved', 'released')",
+            name="ck_lab_report_status",
+        ),
+        UniqueConstraint("intake_id", "version_number", name="uq_lab_report_version"),
         Index("ix_lab_reports_lab_status", "lab_id", "status"),
+    )
+
+
+class ReportVersionEvent(Base):
+    __tablename__ = "lab_report_version_events"
+
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    report_id = Column(
+        Uuid(as_uuid=True),
+        ForeignKey("lab_reports.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    actor_id = Column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    actor_name = Column(String(255), nullable=False)
+    action = Column(String(32), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    actor = relationship("User")
+
+    __table_args__ = (
+        Index("ix_lab_report_version_events_report", "report_id", "created_at"),
     )
 
 

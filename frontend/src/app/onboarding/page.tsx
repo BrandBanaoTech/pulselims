@@ -5,7 +5,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { 
-  Building2, ArrowRight, Loader2, HeartPulse, 
+  Building2, ArrowRight, HeartPulse,
   Mail, Smartphone, MapPin, Map, Building, CheckCircle2,
   AlertCircle, Lock, ChevronDown, Globe, LocateFixed, Navigation
 } from "lucide-react";
@@ -59,7 +59,7 @@ const parseApiError = (error: unknown, fallback: string) => {
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { setActiveLab } = useAuthStore();
+  const { setActiveLab, updateUser } = useAuthStore();
   // const setAuth = useAuthStore((state) => state.setAuth);
   const [apiError, setApiError] = useState<string | null>(null);
 
@@ -286,10 +286,11 @@ export default function OnboardingPage() {
       // const retoken =  await authService.refreshToken(); 
       // console.log(retoken);
       // setAuth(retoken.access_token, retoken.user.default_lab, retoken.user);
-      setActiveLab(newLab.name);
+      setActiveLab(newLab.id);
+      updateUser({ default_lab: newLab.name, default_lab_id: newLab.id });
 
       toast.success("Welcome! Go to settings and set your branding details.");
-      router.push("/dashboard"); 
+      router.push("/intakes");
       
     } catch (error: unknown) {
       setApiError(parseApiError(error, "Failed to provision Labspace. Please try again."));
@@ -310,9 +311,9 @@ export default function OnboardingPage() {
           <div className="mx-auto w-16 h-16 bg-gradient-to-tr from-teal-600 to-cyan-500 rounded-2xl flex items-center justify-center shadow-xl shadow-teal-500/20 mb-5">
             <HeartPulse className="text-white" size={32} />
           </div>
-          <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight">Provision Your Labspace</h2>
+          <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight">Set up your LabSpace</h2>
           <p className="mt-2 text-sm text-slate-500 font-medium max-w-sm mx-auto leading-relaxed">
-            Create your master clinical workspace to start processing patients and managing diagnostic reports.
+            Add your laboratory details to start managing patient intake and reports.
           </p>
         </div>
 
@@ -411,7 +412,7 @@ export default function OnboardingPage() {
                     disabled={isGpsLocating || isFetchingLocation}
                     className="text-[10px] bg-slate-900 hover:bg-slate-800 text-white font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all outline-none disabled:opacity-50 shadow-sm"
                   >
-                    {isGpsLocating ? <Loader2 size={12} className="animate-spin" /> : <LocateFixed size={12} />}
+                    {isGpsLocating ? <HeartPulse size={12} className="animate-pulse" aria-hidden="true" /> : <LocateFixed size={12} />}
                     {isGpsLocating ? "Locating..." : "Use Current Location"}
                   </button>
                 </div>
@@ -450,7 +451,7 @@ export default function OnboardingPage() {
                     </label>
                     <div className={`relative flex items-center rounded-xl border ${errors.address?.postal_code ? 'border-red-300' : 'border-slate-200 focus-within:border-teal-500 focus-within:ring-teal-500/20'} ${locationSuccess ? 'bg-teal-50/40 border-teal-200 ring-2 ring-teal-500/20' : 'bg-white'} transition-all shadow-sm`}>
                       <div className="pl-4 pr-2 flex items-center pointer-events-none text-slate-400">
-                        {isFetchingLocation ? <Loader2 size={18} className="text-teal-600 animate-spin" /> : <MapPin size={18} className={locationSuccess ? "text-teal-600" : ""} />}
+                        {isFetchingLocation ? <HeartPulse size={18} className="text-teal-600 animate-pulse" aria-hidden="true" /> : <MapPin size={18} className={locationSuccess ? "text-teal-600" : ""} />}
                       </div>
                       <input 
                         {...register("address.postal_code", { onChange: handlePincodeChange })} 
@@ -572,7 +573,7 @@ export default function OnboardingPage() {
                   className="w-full flex justify-center items-center gap-2 py-4 px-4 border border-transparent rounded-xl shadow-lg shadow-teal-500/30 text-sm font-extrabold text-white bg-teal-600 hover:bg-teal-700 transition-all active:scale-[0.99] disabled:opacity-50 outline-none"
                 >
                   {isSubmitting ? (
-                    <><Loader2 className="animate-spin" size={18} /> Provisioning Secure Labspace...</>
+                    <><HeartPulse className="animate-pulse" size={18} aria-hidden="true" /> Setting up your LabSpace…</>
                   ) : (
                     <>Initialize Labspace <ArrowRight size={18} /></>
                   )}

@@ -1,6 +1,17 @@
 import { api } from "@/lib/axios";
 import type { ReportTemplateSettings } from "@/features/templates/reportTemplates";
 
+export type ReportIntakeStatus =
+  | "registered"
+  | "sample_collected"
+  | "sample_received"
+  | "sample_rejected"
+  | "processing"
+  | "verification"
+  | "ready"
+  | "completed"
+  | "cancelled";
+
 export interface ReportParameter {
   id: string;
   lab_test_id: string;
@@ -26,13 +37,16 @@ export interface ReportGroup {
 
 export interface ReportIntake {
   id: string;
+  intake_status: ReportIntakeStatus;
   accession_number: string;
   patient_name: string;
   patient_age: number;
   patient_gender: string;
   patient_phone: string;
+  patient_email: string | null;
   patient_address: string | null;
   referring_doctor: string | null;
+  referring_doctor_id: string | null;
   clinical_notes: string | null;
   intake_date: string | null;
   sample_collection_date: string | null;
@@ -64,15 +78,36 @@ export interface ReportLab {
 
 export interface ReportRecord {
   id: string | null;
-  status: "draft" | "approved";
+  status: "draft" | "reviewed" | "approved" | "released";
+  verification_url?: string | null;
+  version_number: number;
+  amended_from_id: string | null;
   clinical_notes: string;
   created_at: string | null;
   updated_at: string | null;
+  updated_by: string | null;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
   approved_at: string | null;
   approved_by: string | null;
+  released_at: string | null;
+  released_by: string | null;
+  history: {
+    action: string;
+    actor_id: string | null;
+    actor_name: string;
+    created_at: string;
+  }[];
   intake: ReportIntake;
   lab: ReportLab;
   groups: ReportGroup[];
+}
+
+export interface ReportVerification {
+  valid: boolean;
+  lab_name: string | null;
+  version_number: number | null;
+  released_at: string | null;
 }
 
 export interface ReportDraftPayload {
@@ -82,6 +117,34 @@ export interface ReportDraftPayload {
     parameter_id: string;
     result_value: string;
   }[];
+}
+
+export interface ReportReviewNote {
+  id: string;
+  message: string;
+  created_at: string;
+}
+
+export interface ReportShare {
+  id: string;
+  recipient_type: "patient" | "doctor";
+  recipient_name: string;
+  recipient_email: string;
+  purpose: string;
+  created_at: string;
+  expires_at: string;
+  accessed_at: string | null;
+  revoked_at: string | null;
+  review_notes: ReportReviewNote[];
+}
+
+export interface CreatedReportShare {
+  message: string;
+  secure_url: string;
+  recipient_email: string;
+  recipient_phone: string | null;
+  expires_at: string;
+  whatsapp_message: string;
 }
 
 export const reportService = {
@@ -97,6 +160,55 @@ export const reportService = {
 
   approve: async (intakeId: string): Promise<ReportRecord> => {
     const response = await api.post<ReportRecord>(`/reports/${intakeId}/approve`);
+    return response.data;
+  },
+
+  review: async (intakeId: string): Promise<ReportRecord> => {
+    const response = await api.post<ReportRecord>(`/reports/${intakeId}/review`);
+    return response.data;
+  },
+
+  release: async (intakeId: string): Promise<ReportRecord> => {
+    const response = await api.post<ReportRecord>(`/reports/${intakeId}/release`);
+    return response.data;
+  },
+
+  createAmendment: async (intakeId: string): Promise<ReportRecord> => {
+    const response = await api.post<ReportRecord>(`/reports/${intakeId}/amendment`);
+    return response.data;
+  },
+
+  createShare: async (
+    intakeId: string,
+    payload: {
+      recipient_type: "patient" | "doctor";
+      doctor_id?: string;
+      recipient_email?: string;
+      patient_consent_confirmed: boolean;
+    },
+  ): Promise<CreatedReportShare> => {
+    const response = await api.post<CreatedReportShare>(`/reports/${intakeId}/share`, payload);
+    return response.data;
+  },
+
+  listShares: async (intakeId: string): Promise<ReportShare[]> => {
+    const response = await api.get<ReportShare[]>(`/reports/${intakeId}/shares`);
+    return response.data;
+  },
+
+  revokeShare: async (intakeId: string, shareId: string): Promise<void> => {
+    await api.post(`/reports/${intakeId}/shares/${shareId}/revoke`);
+  },
+
+  verifyReleasedReport: async (
+    reportId: string,
+    version: number,
+    signature: string,
+  ): Promise<ReportVerification> => {
+    const response = await api.get<ReportVerification>(
+      `/reports/verify/${reportId}/${version}`,
+      { params: { signature } },
+    );
     return response.data;
   },
 };

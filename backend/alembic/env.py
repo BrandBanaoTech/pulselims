@@ -13,6 +13,11 @@ from app.models.user import User
 from app.models.lab import Lab, LabTest
 from app.models.intake import Intake
 from app.models.labmembership import LabMembership
+from app.models.labaccessaudit import LabAccessAuditLog
+from app.models.reportshare import ReportShare, ReportReviewNote
+from app.models.doctor import Doctor
+from app.models.patientportal import PatientPortalAccessSession, PatientPortalChallenge
+from app.models.patient import Patient
 from app.models.testdictionary import (
     MasterCatalogParameter,
     MasterCatalogTest,
@@ -20,6 +25,12 @@ from app.models.testdictionary import (
     SampleTypeEnum,
 )
 from app.models.report import LabReport, LabReportResult, LabTestParameterOverride
+from app.models.subscriptions import (
+    LabSubscription,
+    PlatformBillingAudit,
+    SubscriptionCoupon,
+    SubscriptionPlan,
+)
 
 # 1. ADD YOUR PROJECT ROOT TO PATH
 sys.path.append(os.getcwd())

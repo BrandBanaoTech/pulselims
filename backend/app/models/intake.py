@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from sqlalchemy import (
     Column, String, DateTime, Enum, ForeignKey, Boolean, 
-    Index, JSON, Numeric, Integer, UniqueConstraint, select, func, event, Uuid
+    Index, JSON, Numeric, Integer, UniqueConstraint, select, func, event, Uuid, Text
 )
 from sqlalchemy.orm import relationship
 
@@ -26,6 +26,7 @@ class Intake(Base):
     # ---------------------------------------------------------
     patient_name = Column(String(150), nullable=False)
     patient_phone = Column(String(20), nullable=False, index=True) # Indexed for fast history lookup
+    patient_email = Column(String(255), nullable=True, index=True)
     patient_age = Column(Integer, nullable=False)
     patient_gender = Column(Enum(GenderEnum), nullable=False)
     patient_address = Column(String(500), nullable=True)
@@ -37,11 +38,25 @@ class Intake(Base):
     # ---------------------------------------------------------
     priority = Column(Enum(PriorityEnum), default=PriorityEnum.ROUTINE, nullable=False)
     referring_doctor = Column(String(150), nullable=True, index=True)
+    referring_doctor_id = Column(
+        Uuid(as_uuid=True),
+        ForeignKey("doctors.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     clinical_notes = Column(String(1000), nullable=True)
     
     intake_date = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), nullable=True)
     sample_collection_date = Column(DateTime(timezone=True), nullable=True)
+    sample_received_at = Column(DateTime(timezone=True), nullable=True)
+    processing_started_at = Column(DateTime(timezone=True), nullable=True)
+    verification_started_at = Column(DateTime(timezone=True), nullable=True)
+    ready_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    cancelled_at = Column(DateTime(timezone=True), nullable=True)
+    report_released_at = Column(DateTime(timezone=True), nullable=True)
+    turnaround_due_at = Column(DateTime(timezone=True), nullable=True)
+    rejection_reason = Column(String(500), nullable=True)
     
     status = Column(Enum(IntakeStatusEnum), default=IntakeStatusEnum.REGISTERED, nullable=False, index=True)
     
@@ -76,6 +91,52 @@ class Intake(Base):
 
     lab = relationship("Lab", backref="intakes")
     creator = relationship("User", backref="created_intakes")
+    referring_doctor_record = relationship("Doctor")
+    specimen_events = relationship(
+        "SpecimenEvent",
+        back_populates="intake",
+        cascade="all, delete-orphan",
+        order_by="SpecimenEvent.created_at",
+    )
+
+
+class SpecimenEvent(Base):
+    __tablename__ = "specimen_events"
+
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    lab_id = Column(
+        Uuid(as_uuid=True),
+        ForeignKey("labs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    intake_id = Column(
+        Uuid(as_uuid=True),
+        ForeignKey("intakes.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    actor_id = Column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    actor_name = Column(String(255), nullable=False)
+    action = Column(String(48), nullable=False)
+    from_status = Column(String(32), nullable=True)
+    to_status = Column(String(32), nullable=False)
+    reason = Column(Text, nullable=True)
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    intake = relationship("Intake", back_populates="specimen_events")
+    actor = relationship("User")
+
+    __table_args__ = (
+        Index("ix_specimen_events_intake_created", "intake_id", "created_at"),
+        Index("ix_specimen_events_lab_created", "lab_id", "created_at"),
+    )
 
 
 # @event.listens_for(Intake, 'before_insert')

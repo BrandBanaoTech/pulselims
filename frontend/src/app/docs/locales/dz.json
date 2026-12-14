@@ -1,0 +1,171 @@
+{
+  "metadata": {
+    "title": "ཡིག་ཆ་ཚུ་ | PulseLIMS",
+    "description": "ལག་ལེན་དང་ལག་ལེན་གྱི་ལམ་སྟོན་ཚུ་ བརྟག་དཔྱད་འབད་ནིའི་དོན་ལུ་ བརྟག་དཔྱད་འབད་ནིའི་དོན་ལུ་ བརྟག་དཔྱད་འབད་ནིའི་དོན་ལུ་ བརྟག་དཔྱད་འབད་ནིའི་དོན་ལུ་ བརྟག་དཔྱད་འབད་དགོཔ་ཨིན།",
+    "openGraphTitle": "PulseLIMS གི་ཡིག་ཆ་ཚུ་",
+    "openGraphDescription": "LabFlow འདི་ འཕྲོ་མཐུད་ཀྱི་འཛིན་སྐྱོང་དང་ ལམ་སྟོན་གསལ་བཤད་ཚུ་གི་ཐོག་ལས་ འགོ་བཙུགས་འབད་དེ་ ལག་ལེན་འཐབ་དགོ།"
+  },
+  "navDocumentation": "ཡིག་ཆ་ཚུ་",
+  "home": "Home",
+  "hero": {
+    "eyebrow": "ཡིག་ཆ་ཚུ་",
+    "title": "ཁྱོད་ཀྱི་ལབ་སི་པེས་སྤྱོད་ནིའི་དོན་ལུ་ ལམ་སྟོན་གནས་ཚད་ཅན་ཅིག་",
+    "description": "ཁྱོད་ཀྱི་བརྟག་ཞིབ་ཁང་གི་སྒྲིག་གཞི་ཚུ་ལས་འགོ་བཙུགས་ཏེ་ དེ་ལས་ འགོ་བཙུགས་ནི་ལས་བརྩིས་ཏེ་ དཔེ་ཚུ་ལག་ལེན་འཐབ་ནི་ སྙན་ཞུ་ཚུ་ངོས་ལེན་འབད་ནི་ དེ་ལས་ ཕུལ་ནི་ཚུན་གྱི་བར་ན་ བཀོད་མའི་ནང་ལྟར་འབད་དགོ།",
+    "tags": [
+      "LabSpace གི་གོ་སྒྲིག་",
+      "དཔེ་ཚད་ཚུ་ འཚོལ་ཞིབ་འབདཝ་ཨིན།",
+      "བཀོད་འཛིན་གྱི་སྐོར་ལས་ བསྡོམས་སྙིང་འབྲི་ནི།",
+      "ཞིབ་དཔྱད་འབད་ནིའི་ལས་རིམ་ཚུ་"
+    ]
+  },
+  "languagePicker": "འདི་གི་སྐོར་ལས་ གཞན་གྱི་སྐད་ཡིག་ནང་ ཀློག་ཟེར་ནི་འདི་ཨིན།",
+  "languageDraftLabel": "རིགས་འདྲ་",
+  "languageReviewNote": "བརྡ་འཕྲིན་གྱི་བསྒྱུར་ཡིག: ཁྱོད་ཀྱིས་འདི་ལུ་བརྟེན་པའི་ཧེ་མ་ ལེགས་ཤོམ་སྦེ་བརྡ་འགྲེལ་འབད་ཚུགས་མི་ བརྡ་འགྲེལ་གྱི་ལས་རིམ་གྱི་ཞིབ་དཔྱད་པ་ཅིག་གིས་ འདི་ལུ་ཞིབ་དཔྱད་འབད་བཅུག།",
+  "contentsTitle": "འདི་གི་ནང་",
+  "sections": [
+    {
+      "id": "setup-lab",
+      "eyebrow": "༠༡ · ལབ་སི་པེས།",
+      "title": "ཁྱོད་ཀྱི་LabSpace འགོ་བཙུགས་ནི།",
+      "listType": "ordered",
+      "items": [
+        "LabSpace འདི་ གཙོ་བོ་གི་མིང་ཐོབ་ཡོད་མི་ འདི་དང་གཅིག་ཁར་ སྲུང་བཀོད་ཨང་གྲངས་ཤུགས་ཆེ་སྟེ་ གཅིག་པུ་ཡོད་མི་ཅིག་གིས་གཏན་འབེབས་འབད།",
+        "Complete laboratory identity, contact, timezone, address, logo, and report-template settings.",
+        "ལས་བྱེདཔ་ཚུ་དང་ བསྐྱར་ཞིབ་པ་ཚུ་ལུ་ ཁོང་གི་ལཱ་གི་དོན་ལུ་ དགོས་མཁོ་ཡོད་མི་ ཐོ་བཀོད་ལག་ལེན་འབད་ནིའི་ གོ་སྐབས་ཉུང་ཤོས་ཐོབ་དོ་ཡོད་པའི་ གདོང་ལེན་འབད་དགོ།",
+        "ན་གཞོན་ཚུ་གི་གནས་ཚུལ་ངོ་མ་བཙུགས་གནང་སྔོན་ལས་ ལབ་ཕི་ལོ་ལུ་སྦྱོང་བརྡར་འབད་ནི་ལུ་ དཔེ་བརྡར་གྱི་དེབ་ཀྱི་མཐུན་རྐྱེན་ཚུ་ལག་ལེན་འཐབ་ပါ။"
+      ],
+      "callout": {
+        "tone": "info",
+        "text": "ལག་ལེན་འཐབ་ནིའི་གནས་ཚད་ཚུ་དང་ ཡིག་འཕྲིན་སྤྲོད་མི་ཚུ་གི་ཐོ་ཀེན་ཚུ་ གསང་གནས་འཛིན་པའི་འཛིན་སྐྱོང་པ་ཅིག་ནང་བཞག་དགོ། འདི་ཚུ་ ཊི་ཀེཊ་ནང་ དཔེ་ཚད་གནས་ཚད་ཚུ་ནང་ ཡང་ན་ འ་ནི་གི་སྟོན་དཔོན་ནང་ འབྲི་མ་བཏང་།"
+      }
+    },
+    {
+      "id": "configure-tests",
+      "eyebrow": "༠༢ · གནས་ཚད་གཏན་འབེབས་ཀྱི་ཚིག་མཛོད་",
+      "title": "རྩོད་བཤེར་གྱི་གནས་ཚུལ་ཚུ་ སྙན་ཞུ་འབད་མ་ཚུན་སྦེ་ སྒྲིག་མ་ཐེབ་།",
+      "paragraphs": [
+        "དiagnostic Dictionary ནང་ལུ་ ཁྱོད་ཀྱི་ཚད་འཛིན་ཁང་གིས་ལག་ལེན་འཐབ་པའི་ཚོད་འཛིན་དང་ཚད་གཞི་རེ་རེ་བཤེར་ནི། ཁྱོད་ཀྱི་ལབ་རི་གིས་ ངོས་ལེན་བྱིན་ཡོད་པའི་ཐབས་ལམ་དང་ བརྟག་ཞིབ་འཕྲུལ་ཆས་ཀྱི་ཐབས་ལམ་དང་འཁྲིལ་ཏེ་ ཚད་གཞི་ གཞི་ཚད་གནས་གོང་དང་ དུས་ཡུན་ གྲུབ་འབྲས་ཀྱི་རིགས་ གནས་ཚད་དགོས་མཁོ་དང་ སྤྱོད་ཚུལ་སོགས་ཚུ་གཏན་འབེབས་འབད།",
+        "ཁྱོད་ཀྱི་ཐབས་ལམ་དང་ ན་གཞོན་ཚུ་ལུ་འོས་འབབ་ཅན་ཨིན་པའི་ཁག་ཐེམ་སྤྱིར་བཏང་ཅིག་ ངེས་གཏན་མེད་པར་ འབྲི་མ་བཏུབ། PulseLIMS གིས་ གོ་སྒྲིག་འབད་ཡོད་པའི་ཚད་ཚུ་དང་ དཔྱད་ཚད་ཀྱི་དུས་ཡུན་ཚུ་ སྙན་ཞུ་གི་ཐོན་རིམ་དང་གཅིག་ཁར་ ཟིན་ཐོ་འཐབ་དོ་ཡོདཔ་ལས་ སྔོན་གྱི་སྙན་ཞུ་ཐོན་ཡོད་མི་དེ་ ཤུལ་ལས་ ཚིག་མཛོད་ནང་བསྒྱུར་བཅོས་འབད་བའི་སྐབས་ སྒྲུབ་མི་མེད་པར་ བསྒྱུར་བ་འགྱོ་ནི་མེད།"
+      ],
+      "callout": {
+        "tone": "warning",
+        "text": "གལ་སྲིད་སྙན་ཞུ་སྤེལ་ཡོད་མི་ཅིག་ནང་ གནས་ཚུལ་མེད་པ་ཅིན་ རིམ་སྒྲིག་དེ་བཟོ་བཅོས་འབད་དེ་ བཅའ་སྒྲིག་ཅིག་འབད་དགོ། ཁྱོད་ཀྱིས་ལག་ལེན་འཐབ་ནིའི་དོན་ལུ་ ཐོན་ཡོད་པའི་བརྡ་དོན་ཚུ་ ག་དེ་ཅིག་ལེགས་བཅོས་འབད་མ་དགོ། ཡང་ན་ ཚད་ཚད་དང་ དུས་ཡུན་ཚུ་ བརྗོད་མ་དགོ།"
+      }
+    },
+    {
+      "id": "register-intakes",
+      "eyebrow": "༠༣ · ན་གཞོན་ཚུ་གི་གནས་ཚུལ།",
+      "title": "བཀོལ་སྒྲིག་འབད་དེ་ བླུགས་ཚད་ཅིག་ དུས་མཐུན་བཟོ་ནི།",
+      "paragraphs": [
+        "ན་གཞོན་ཚུ་ལུ་ གསོ་བའི་གནས་ཚད་ཚུ་ ཁ་ཕྱེ་དགོ། དེ་ལས་ གསོ་བའི་གནས་ཚད་གསརཔ་ཅིག་ འཐུ་དགོ། སྲུང་བཞག་གི་ཧེ་མ་ ན་གཞོན་གྱི་གནས་ཚུལ་ཚུ་ འདོད་པའི་ཞིབ་དཔྱད་ཚུ་ ངོ་སྤྲོད་འབད་མི་གསོ་བའི་ལས་བྱེད། གལ་ཆེ་རིམ་ཚུ་དང་ གླ་ཆ་གི་གནས་ཚུལ་ཚུ་ ངོས་ལེན་འབད། འཛུལ་ཞུགས་ཨང་གྲངས་འདི་ འབྲི་ཤོག་ཚུ་དང་ གོ་རིམ་ནང་འཚོལ་ཞིབ་འབད་ནི་དང་ སྙན་ཞུ་འཚོལ་ནི་ལུ་ ངེས་བརྟན་གྱི་ངོ་རྟགས་ཅིག་ཨིན།",
+        "འཛུལ་ཞུགས་ཀྱི་གནས་ཚུལ་ཚུ་ འདེམས་བཀོད་འབད་ཚུགས་པའི་ལས་འགུལ་གྱི་གནས་སྟངས་ནང་ཡོད་པའི་བར་ན་ བཟོ་བཅོས་འབད་ཚུགས། ཟིན་ཐོ་ཚུ་ ལྷག་པ་དེ་གི་གོ་སྐབས་རྐྱངམ་ཅིག་ཡོདཔ་ཨིན། ཟིན་ཐོ་མཇུག་བསྡུ་མི་དེ་ བསྒྱུར་བཅོས་འབད་ནི་ལས་ལྷག་སྟེ་ རོགས་རམ་འབད་མི་ བཅོས་བསྒྱུར་དང་ བསྐྱར་བཅོས་ཀྱི་ཐབས་ལམ་དེ་ ལག་ལེན་འཐབ་ཟེར་ཞུ་ནི་ཨིན།"
+      ]
+    },
+    {
+      "id": "track-specimens",
+      "eyebrow": "༠༤ · དཔེ་ཚད་ཚུ་ འཚོལ་ཞིབ་འབད།",
+      "title": "དུས་རྟག་བུ་རང་ བལྟ་རྟོག་འབད་",
+      "paragraphs": [
+        "བར་ཀོད་ལག་རྟགས་ཅིག་ པར་དཔར་འབད་ནི་ལུ་ ལེན་ནི་གི་འབྲེལ་གཏུགས་མེནུ་འདི་ ལག་ལེན་འཐབ་ပါ။ བསྡུ་ལེན་དང་ལེན་བྱིན་ཚུལ་ཚུ་ བྱུང་པའི་སྐབས་ ཟིན་བྲིས་འབད་དེ་ དེ་ལས་ དཔེ་ཚད་དེ་ འགྲེམ་སྒྲིག་དང་ གནང་བ་བསྐྱལ་ནི་ཚུ་གི་བར་ན་ འགྱོ་དགོ། གནས་ཚུལ་འདི་གིས་ མི་接下来的人ག་གི་ལས་འགུལ་ག་ཅི་འབད་ནི་ཨིན་ན་ སྟོན་དགོཔ་ཨིན།"
+      ],
+      "listType": "unordered",
+      "items": [
+        "ལེན་ནི་དང་ ལེན་ནི་གི་དུས་ཚོད་",
+        "ལབ་རི་ཊོ་རི་ནང་ལུ་ ལེན་ནི་",
+        "གཙོ་ངན་གྱི་གནས་ཚུལ།",
+        "Verification and completion"
+      ],
+      "afterList": [
+        "གལ་སྲིད་ལྟད་མོ་ཅིག་ལས་བཀག་པ་ཅིན་ འབྱུང་སྟེ་ཡོད་པའི་རྒྱུ་མཚན་ཚུ་ནང་ལས་ ཁག་ཆེ་ཤོས་ཅིག་འཐུ་སྟེ་ ཁྱོད་ཀྱི་བརྟག་ཞིབ་ཁང་གི་ལྟད་མོ་བླུགས་པའི་ཐབས་ལམ་ལྟག་དགོ། འཕྲོ་འགྱོ་གནས་ཚད་ཀྱི་ཉེན་བརྡ་ཚུ་འདི་ ལཱ་གི་འཕྲོ་འགྱོ་གནས་ཚད་ཀྱི་བརྡ་སྟོན་ཚུ་ཨིན། དེ་འདི་ དྲག་སྐྱིད་ཀྱི་དགོས་ངེས་ཀྱི་གནས་ཚད་བརྟག་ཞིབ་ཚུ་མེན་པས།"
+      ]
+    },
+    {
+      "id": "report-lifecycle",
+      "eyebrow": "༠༥ · རྩིས་སྒྲིག་འགོ་འདྲེན་འཐབ་ནི།",
+      "title": "རྩིས་བཤེར་འབད་ནི་དང་ གཏན་འབེབས་འབད་ནི་ དེ་ལས་ སྙན་ཞུ་ཚུ་སྤེལ་ནི།",
+      "cards": [
+        {
+          "title": "རིགས་འདྲ་",
+          "description": "གྲུབ་འབྲས་དང་ སྙན་ཞུ་དང་འབྲེལ་བའི་དྲན་གཏུག་ཚུ་བཙུགས་ཏེ་ འགྱུར་བ་ཚུ་ འཆར་གཞི་ནང་བཟུམ་སྲུང་བཙུགས་འབད།"
+        },
+        {
+          "title": "ཞིབ་དཔྱད་འབད་ཡོདཔ།",
+          "description": "བརྟག་ཞིབ་པ་ཅིག་གིས་ གྲུབ་འབྲས་ཚུ་ ངོས་ལེན་འབད་ནི་ལུ་ གྲ་སྒྲིག་འབད་ཚར་ཡོད་ཟེར་ မှတ်ཚུགས་ཡོདཔ་ཨིན།"
+        },
+        {
+          "title": "གཏན་འབེབས་འབད་ཡོདཔ།",
+          "description": "ངོ་རིས་འབད་མི་ཅིག་གིས་ གནས་ཚད་འདི་ ངོས་ལེན་འབདཝ་ཨིན།"
+        },
+        {
+          "title": "Released",
+          "description": "The version becomes immutable and can be printed or shared."
+        }
+      ],
+      "afterList": [
+        "Each version has an audit history with actor and time. If a released result must change, create an amended version that preserves the released record and its parent relationship. Follow your laboratory's independent review and sign-off procedures."
+      ]
+    },
+    {
+      "id": "share-reports",
+      "eyebrow": "06 · Delivery",
+      "title": "Share reports with care",
+      "paragraphs": [
+        "Only released reports can be shared. Confirm patient authorization, select the intended patient or referring doctor, and verify the recipient address before creating a protected link. Links expire and can be revoked by lab staff.",
+        "Email delivers the access code. WhatsApp opens a user-controlled message containing only the protected link; the code is still delivered to the recipient by email. Never send report contents or access codes in an unprotected message."
+      ]
+    },
+    {
+      "id": "subscriptions",
+      "eyebrow": "07 · Plans and billing",
+      "title": "Request a plan and apply a coupon",
+      "paragraphs": [
+        "Published plans show monthly and yearly INR pricing. LabSpace owners can request a subscription from Billing, validate an eligible coupon, and review the discounted amount before submitting. Requests remain pending until an administrator independently verifies payment and records the billing period. Contact your billing administrator for payment instructions; PulseLIMS does not collect card details, generate invoices, or automatically renew subscriptions.",
+        "Plan prices are snapshotted for each request; plan edits do not rewrite existing requests. Coupon codes are checked for activation, expiry, plan eligibility, and redemption limits on the server. Keep payment references free of sensitive patient information."
+      ]
+    },
+    {
+      "id": "health-recovery",
+      "eyebrow": "08 · Operations",
+      "title": "Check service health and recovery",
+      "endpoints": [
+        {
+          "path": "/health",
+          "description": "confirms the API process is responsive."
+        },
+        {
+          "path": "/health/ready",
+          "description": "checks database connectivity."
+        }
+      ],
+      "paragraphs": [
+        "A readiness response does not replace monitoring the database provider, mail delivery, or the frontend.",
+        "Create backups using the managed database provider's recommended process and rehearse restoration in an isolated staging environment. Verify both data integrity and application behavior after restore. A backup job without a successful restore rehearsal is not a tested recovery plan."
+      ]
+    },
+    {
+      "id": "launch-checklist",
+      "eyebrow": "09 · Before launch",
+      "title": "A practical launch checklist",
+      "listType": "checklist",
+      "items": [
+        "Configure HTTPS origins and the public frontend URL.",
+        "Test registration, password recovery, intake, and report release.",
+        "Confirm mail delivery and protected-share access codes.",
+        "Rehearse backup restoration in staging.",
+        "Review role permissions with real staff responsibilities.",
+        "Confirm test units and reference intervals with the lab lead.",
+        "Review retention, consent, and incident-response procedures.",
+        "Train staff with synthetic records before production use."
+      ],
+      "callout": {
+        "tone": "info",
+        "text": "PulseLIMS does not by itself establish regulatory certification or production readiness. Have qualified compliance and laboratory stakeholders validate deployment-specific requirements."
+      }
+    }
+  ],
+  "cta": {
+    "title": "Need a starting point?",
+    "description": "Create a LabSpace and configure it with your laboratory team.",
+    "button": "Create a LabSpace"
+  }
+}

@@ -1,89 +1,70 @@
-from typing import Optional, List
 from datetime import datetime
 from enum import Enum
+from typing import Optional
+
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, UUID4, model_validator
 
-# ==========================================
-# MEMBERSHIP STATUS ENUMERATION
-# ==========================================
-class MembershipStatus(str, Enum):
-    PENDING = "PENDING"       # OTP sent, waiting for user consent
-    ACTIVE = "ACTIVE"         # OTP verified, user has full access
-    SUSPENDED = "SUSPENDED"   # Temporarily disabled by lab owner
-
-# ==========================================
-# STEP 1: INITIATE STAFF ADDITION (Send OTP)
-# ==========================================
-class StaffAddInitiate(BaseModel):
-    email: Optional[EmailStr] = Field(
-        None, 
-        description="The registered email address of the user."
-    )
-    mobile_number: Optional[str] = Field(
-        None, 
-        pattern=r'^\+?[1-9]\d{1,14}$',
-        description="E.164 formatted mobile number (e.g., +919876543210)."
-    )
-    permissions: List[str] = Field(
-        default=["read_only"], 
-        description="List of permission scopes to grant upon successful OTP verification."
-    )
-
-    @model_validator(mode='after')
-    def verify_contact_method(self) -> 'StaffAddInitiate':
-        if not self.email and not self.mobile_number:
-            raise ValueError("At least one contact method (email or mobile number) is required.")
-        return self
+from ..models.labmembership import MembershipStatus
+from .auth import SanitizedMobile, StrongPassword
 
 
-# ==========================================
-# STEP 2: VERIFY OTP & GRANT ACCESS
-# ==========================================
-class StaffAddVerify(BaseModel):
-    email: Optional[EmailStr] = None
-    mobile_number: Optional[str] = Field(None, pattern=r'^\+?[1-9]\d{1,14}$')
-    otp: str = Field(
-        ..., 
-        min_length=6, 
-        max_length=6, 
-        description="The 6-digit OTP provided by the staff member."
-    )
-
-    @model_validator(mode='after')
-    def verify_contact_method(self) -> 'StaffAddVerify':
-        if not self.email and not self.mobile_number:
-            raise ValueError("Must provide the email or mobile number associated with the OTP.")
-        return self
+class LabRole(str, Enum):
+    OWNER = "owner"
+    ADMIN = "admin"
+    REVIEWER = "reviewer"
+    STAFF = "staff"
 
 
-# ==========================================
-# STAFF UPDATE VALIDATION
-# ==========================================
+class StaffInviteRequest(BaseModel):
+    email: EmailStr
+    role: LabRole = LabRole.STAFF
+
+
+class StaffInvitationAccept(BaseModel):
+    email: EmailStr
+    otp: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
+    full_name: Optional[str] = Field(None, min_length=2, max_length=150)
+    mobile: Optional[SanitizedMobile] = None
+    password: Optional[StrongPassword] = None
+
+
 class StaffUpdate(BaseModel):
-    permissions: Optional[List[str]] = Field(
-        None, 
-        min_length=1, 
-        description="The updated list of permissions."
-    )
-    status: Optional[MembershipStatus] = Field(
-        None,
-        description="Allows owners to suspend/reactivate a staff member."
-    )
+    role: Optional[LabRole] = None
+    status: Optional[MembershipStatus] = None
+
+    @model_validator(mode="after")
+    def require_update(self) -> "StaffUpdate":
+        if self.role is None and self.status is None:
+            raise ValueError("Provide a role or membership status to update.")
+        return self
 
 
-# ==========================================
-# STAFF OUTBOUND VALIDATION (RESPONSES)
-# ==========================================
 class StaffResponse(BaseModel):
-    id: UUID4 = Field(description="The immutable ID of the membership record.")
-    user_id: UUID4 = Field(description="The UUID of the registered user.")
-    lab_id: UUID4 = Field(description="The UUID of the laboratory.")
-    permissions: List[str] = Field(description="The active array of access scopes.")
-    
-    # Exposing the strict Enum status to the frontend
-    status: MembershipStatus = Field(description="Current access status of the staff member.")
-    
+    id: UUID4
+    user_id: UUID4
+    email: EmailStr
+    full_name: str
+    role: str
+    status: MembershipStatus
     created_at: datetime
     updated_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class StaffInviteResponse(BaseModel):
+    message: str
+    expires_in_minutes: int
+
+
+class StaffInvitationAcceptResponse(BaseModel):
+    message: str
+
+
+class LabAccessAuditResponse(BaseModel):
+    id: UUID4
+    action: str
+    actor_name: Optional[str]
+    target_name: Optional[str]
+    details: dict
+    created_at: datetime

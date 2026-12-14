@@ -21,27 +21,43 @@ from ..core.rate_limit import limiter
 from ..models.user import User
 from ..models.lab import Lab
 from ..models.testdictionary import (
-    MasterCatalogParameter,
     MasterCatalogTest,
     DepartmentEnum,
     SampleTypeEnum,
 )
 from ..schemas.testdictionary import MasterCatalogParameterInput
+from ..services.master_catalog import set_master_test_parameters
 
 # Security
 from ..api.deps import require_admin_cookie
-from ..core.security import verify_password, create_access_token, get_password_hash
+from ..core.security import verify_password, create_access_token, get_password_hash, decode_access_token
 from ..schemas.auth import StrongPassword
-from ..services.email_service import send_admin_password_reset_otp
+from ..services.email_service import send_admin_login_otp, send_admin_password_reset_otp
 from ..services.otp_service import generate_stateless_otp, verify_stateless_otp
 
 # 🚀 FIX 1: Use standard Python logging, NOT asyncio.log
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/admin", tags=["Admin UI"])
+def require_local_admin_portal(request: Request) -> None:
+    client_host = request.client.host if request.client else ""
+    if (
+        not settings.DEBUG
+        or not settings.ADMIN_PORTAL_ENABLED
+        or client_host not in {"127.0.0.1", "::1", "localhost"}
+    ):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+
+
+router = APIRouter(
+    prefix="/admin",
+    tags=["Admin UI"],
+    dependencies=[Depends(require_local_admin_portal)],
+)
 templates = Jinja2Templates(directory="templates")
 ADMIN_PASSWORD_RESET_PURPOSE = "admin_password_reset"
 ADMIN_PASSWORD_RESET_EXPIRES_MINUTES = 15
+ADMIN_LOGIN_PURPOSE = "admin_login"
+ADMIN_LOGIN_EXPIRES_MINUTES = 10
 
 
 def _admin_password_reset_target(email: str, password_hash: str) -> str:
@@ -51,6 +67,15 @@ def _admin_password_reset_target(email: str, password_hash: str) -> str:
         hashlib.sha256,
     ).hexdigest()
     return f"admin-password-reset:{email.lower()}:{fingerprint}"
+
+
+def _admin_login_target(email: str, password_hash: str) -> str:
+    fingerprint = hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        password_hash.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"admin-login:{email.lower()}:{fingerprint}"
 
 
 def _render_admin_password_reset_form(
@@ -103,29 +128,6 @@ class BulkDeleteRequest(BaseModel):
     test_ids: List[uuid.UUID]
 
 
-def _set_master_test_parameters(
-    master_test: MasterCatalogTest,
-    parameters: Optional[List[MasterCatalogParameterInput]],
-    legacy_fields: Optional[List[str]],
-) -> None:
-    if parameters is None:
-        parameters = [
-            MasterCatalogParameterInput(
-                name=name.strip(),
-                value_type="text",
-                display_order=index,
-            )
-            for index, name in enumerate(legacy_fields or [])
-            if name.strip()
-        ]
-
-    master_test.parameters = [
-        MasterCatalogParameter(**parameter.model_dump())
-        for parameter in parameters
-    ]
-    master_test.pdf_result_fields = [parameter.name for parameter in parameters]
-
-
 # ==========================================
 # 1. LOGIN & LOGOUT
 # ==========================================
@@ -147,23 +149,75 @@ def login_page(request: Request, password_reset: bool = False):
 @router.post("/login")
 @limiter.limit("5/minute")
 def process_login(
-    request: Request, 
-    email: str = Form(...), 
-    password: str = Form(...), 
+    request: Request,
+    background_tasks: BackgroundTasks,
+    email: str = Form(...),
+    password: Optional[str] = Form(None),
+    otp: Optional[str] = Form(None),
+    verification_token: Optional[str] = Form(None),
     db: Session = Depends(get_db)
 ):
     clean_email = email.strip().lower()
     user = db.execute(select(User).where(User.email == clean_email)).scalars().first()
-    password_valid = verify_password(
-        password,
-        user.hashed_password if user else settings.DUMMY_HASH,
-    )
 
-    if not user or not password_valid or not user.is_platform_admin or not user.is_active:
+    if not otp:
+        password_valid = verify_password(
+            password or "",
+            user.hashed_password if user else settings.DUMMY_HASH,
+        )
+        if not user or not password_valid or not user.is_platform_admin or not user.is_active:
+            return templates.TemplateResponse(
+                request=request,
+                name="admin_login.html",
+                context={"error": "Invalid email or password.", "email": clean_email},
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                headers={"Cache-Control": "no-store"},
+            )
+
+        otp, state_token = generate_stateless_otp(
+            _admin_login_target(clean_email, user.hashed_password),
+            purpose=ADMIN_LOGIN_PURPOSE,
+            expires_in_minutes=ADMIN_LOGIN_EXPIRES_MINUTES,
+        )
+        background_tasks.add_task(
+            send_admin_login_otp,
+            user.email,
+            otp,
+            ADMIN_LOGIN_EXPIRES_MINUTES,
+        )
         return templates.TemplateResponse(
             request=request,
             name="admin_login.html",
-            context={"error": "Invalid email or password.", "email": clean_email},
+            context={
+                "step": "verify",
+                "email": clean_email,
+                "verification_token": state_token,
+                "message": "A verification code has been sent to your administrator email.",
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    if (
+        not user
+        or not user.is_platform_admin
+        or not user.is_active
+        or not verification_token
+        or not verify_stateless_otp(
+            _admin_login_target(clean_email, user.hashed_password),
+            otp,
+            verification_token,
+            purpose=ADMIN_LOGIN_PURPOSE,
+        )
+    ):
+        return templates.TemplateResponse(
+            request=request,
+            name="admin_login.html",
+            context={
+                "step": "verify",
+                "email": clean_email,
+                "verification_token": verification_token,
+                "error": "The verification code is invalid or expired. Sign in again to request another code.",
+            },
             status_code=status.HTTP_401_UNAUTHORIZED,
             headers={"Cache-Control": "no-store"},
         )
@@ -173,6 +227,7 @@ def process_login(
         email=user.email, 
         mobile=user.mobile or "",
         is_superadmin=True,
+        token_version=user.token_version,
     )
     
     response = RedirectResponse(url="/admin/dashboard", status_code=status.HTTP_303_SEE_OTHER)
@@ -304,6 +359,7 @@ def reset_admin_password(
         )
 
     user.hashed_password = get_password_hash(new_password)
+    user.token_version += 1
     try:
         db.commit()
     except SQLAlchemyError:
@@ -327,7 +383,21 @@ def reset_admin_password(
 
 
 @router.get("/logout")
-def logout():
+def logout(request: Request, db: Session = Depends(get_db)):
+    token = request.cookies.get("platform_admin_session")
+    if token:
+        try:
+            payload = decode_access_token(token)
+            user = db.execute(
+                select(User).where(User.id == uuid.UUID(payload["sub"]))
+            ).scalars().first()
+        except (HTTPException, KeyError, ValueError):
+            user = None
+
+        if user and payload.get("ver", 0) == user.token_version:
+            user.token_version += 1
+            db.commit()
+
     response = RedirectResponse(url="/admin/login", status_code=status.HTTP_303_SEE_OTHER)
     response.delete_cookie("platform_admin_session")
     return response
@@ -404,6 +474,7 @@ def toggle_user_admin(user_id: uuid.UUID, db: Session = Depends(get_db), admin_u
     if not user: raise HTTPException(status_code=404)
     
     user.is_platform_admin = not user.is_platform_admin
+    user.token_version += 1
     db.commit()
     return {"success": True, "new_status": user.is_platform_admin}
 
@@ -416,6 +487,7 @@ def toggle_user_active(user_id: uuid.UUID, db: Session = Depends(get_db), admin_
     if not user: raise HTTPException(status_code=404)
     
     user.is_active = not user.is_active
+    user.token_version += 1
     db.commit()
     return {"success": True, "new_status": user.is_active}
 
@@ -446,7 +518,7 @@ def create_master_test_ui(
     new_test = MasterCatalogTest(
         **payload.model_dump(exclude={"parameters"})
     )
-    _set_master_test_parameters(
+    set_master_test_parameters(
         new_test,
         payload.parameters,
         payload.pdf_result_fields,
@@ -515,7 +587,7 @@ async def upload_master_tests_json(
                         "parameters" in test_data.model_fields_set
                         or "pdf_result_fields" in test_data.model_fields_set
                     ):
-                        _set_master_test_parameters(
+                        set_master_test_parameters(
                             existing,
                             test_data.parameters,
                             test_data.pdf_result_fields,
@@ -527,7 +599,7 @@ async def upload_master_tests_json(
             new_test = MasterCatalogTest(
                 **test_data.model_dump(exclude={"parameters"})
             )
-            _set_master_test_parameters(
+            set_master_test_parameters(
                 new_test,
                 test_data.parameters,
                 test_data.pdf_result_fields,
@@ -574,7 +646,7 @@ def update_master_test_ui(
         "parameters" in payload.model_fields_set
         or "pdf_result_fields" in payload.model_fields_set
     ):
-        _set_master_test_parameters(
+        set_master_test_parameters(
             test,
             payload.parameters,
             payload.pdf_result_fields,

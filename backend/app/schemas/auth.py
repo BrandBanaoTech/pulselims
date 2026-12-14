@@ -192,6 +192,7 @@ class TokenPayload(BaseModel):
     exp: int = Field(..., description="Token expiration Unix timestamp.")
     email: EmailStr
     mobile: str
+    ver: int = 0
 
 class Token(BaseModel):
     access_token: str = Field(..., description="The cryptographically signed JWT bearer token string.")

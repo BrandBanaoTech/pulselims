@@ -1,0 +1,50 @@
+{
+  "direction": "ltr",
+  "buttonLabel": "Precisa de ajuda?",
+  "agentName": "Agente de Fluxo de Trabalho do Laboratório",
+  "status": "Pronto",
+  "subtitle": "Orientação local para operações laboratoriais",
+  "languageLabel": "Idioma",
+  "translationDraftLabel": "Rascunho",
+  "closeLabel": "Fechar",
+  "languageLoadError": "Não foi possível carregar este idioma. Tente novamente ou escolha Inglês.",
+  "privacyNotice": "Sem dados de pacientes. Apenas orientação de fluxo de trabalho.",
+  "welcome": "Pergunte sobre um fluxo de trabalho laboratorial. Este guia não acessa registros nem faz alterações.",
+  "suggestedQuestionsLabel": "Perguntas sugeridas",
+  "inputLabel": "Pergunte ao Agente de Fluxo de Trabalho do Laboratório",
+  "placeholder": "Digite uma pergunta sobre fluxo de trabalho laboratorial...",
+  "sendLabel": "Enviar",
+  "footerNote": "Não é um modelo generativo nem uma ferramenta de decisão clínica.",
+  "questions": {
+    "intake": "Como registro e acompanho uma amostra?",
+    "report": "O que devo verificar antes de liberar um relatório?",
+    "analytics": "Onde posso consultar o desempenho do laboratório?",
+    "billing": "Como registro um pagamento?",
+    "settings": "Como atualizo as configurações do laboratório?"
+  },
+  "replies": {
+    "clinical": "Não posso interpretar resultados clínicos, diagnosticar ou recomendar tratamento. Solicite que um clínico ou patologista autorizado revise os resultados validados no contexto clínico adequado. Este guia não acessa prontuários de pacientes.",
+    "fallback": "Posso orientar você no recebimento de amostras, fluxo de relatórios, análises laboratoriais, faturamento e configurações. Não acesso prontuários de pacientes nem faço alterações. Escolha uma pergunta sugerida ou pergunte sobre um fluxo de trabalho.",
+    "intake": "Use Recepção de Pacientes para registrar os exames solicitados, registrar a coleta e a condição da amostra e acompanhar a amostra pelo fluxo laboratorial. Verifique os identificadores nos documentos-fonte do seu LIMS; não insira dados de pacientes aqui.",
+    "report": "Antes da liberação, siga o processo aprovado de verificação e controle de qualidade do laboratório e confirme o registro com dados-fonte validados. Este guia não pode visualizar nem avaliar resultados. Para um relatório liberado, use o fluxo autorizado e auditado de correção ou retificação, em vez de substituir o registro.",
+    "analytics": "Análises do Laboratório mostra resumos agregados de carga de trabalho, entrega de relatórios, coleta e tempo de processamento. Use os controles de período para comparar atividades, depois baixe um CSV ou imprima o resumo. Este guia não lê prontuários individuais de pacientes.",
+    "billing": "Abra Faturamento para revisar atividades financeiras e saldos. Registre um pagamento somente após confirmar o valor e a referência do pagamento e siga a política do laboratório para reembolsos ou correções.",
+    "settings": "Use Configurações para gerenciar o perfil do laboratório, o catálogo de exames e as opções do espaço de trabalho disponíveis para sua função. Confirme as alterações no catálogo com o revisor autorizado do laboratório antes de usá-las em trabalhos ativos."
+  },
+  "actions": {
+    "intake": "Abrir Recepção de Pacientes",
+    "report": "Abrir Histórico",
+    "analytics": "Abrir Análises do Laboratório",
+    "billing": "Abrir Faturamento",
+    "settings": "Abrir Configurações"
+  },
+  "keywords": {
+    "fallback": [],
+    "clinical": ["interpretar", "diagnóstico", "sintoma", "tratamento", "medicamento", "resultado do paciente", "resultado do exame", "valor laboratorial", "isso é normal", "o que significa", "resultado alto", "resultado baixo", "resultado anormal", "resultado crítico"],
+    "intake": ["recepção", "registrar", "amostra", "espécime", "coleta", "coletar"],
+    "report": ["relatório", "verificar", "liberar", "retificar", "editar", "controle de qualidade", "cq"],
+    "analytics": ["análises", "painel", "desempenho", "tempo de processamento", "tat", "carga de trabalho", "métricas"],
+    "billing": ["faturamento", "pagamento", "fatura", "saldo", "vencido", "recebimento"],
+    "settings": ["configurações", "configurar", "catálogo", "exame", "equipe", "funcionários", "perfil"]
+  }
+}

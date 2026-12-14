@@ -12,11 +12,11 @@ const documents: Record<
   terms: {
     title: "Terms of Service",
     introduction:
-      "These draft terms describe the use of PulseLIMS by laboratory workspaces and their authorized users. Replace the legal-entity, contact, governing-law, and commercial details with approved information before production.",
+      "These draft terms describe the use of PulseLIMS by laboratory LabSpaces and their authorized users. Replace the legal-entity, contact, governing-law, and commercial details with approved information before production.",
     sections: [
       {
         heading: "1. Accounts and authority",
-        body: "Workspace owners must provide accurate account information, keep credentials confidential, and promptly remove access for people who are no longer authorized. You must have authority to accept these terms for the organization that creates a workspace.",
+        body: "LabSpace owners must provide accurate account information, keep credentials confidential, and promptly remove access for people who are no longer authorized. You must have authority to accept these terms for the organization that creates a LabSpace.",
       },
       {
         heading: "2. Acceptable use",
@@ -44,7 +44,7 @@ const documents: Record<
       },
       {
         heading: "8. Changes to these terms",
-        body: "Material changes should be communicated to workspace owners. Continued use after an effective change is governed by the final notice and amendment terms approved for the service.",
+        body: "Material changes should be communicated to LabSpace owners. Continued use after an effective change is governed by the final notice and amendment terms approved for the service.",
       },
     ],
   },
@@ -55,7 +55,7 @@ const documents: Record<
     sections: [
       {
         heading: "Information processed",
-        body: "Depending on the workspace, the service may process account and contact details, laboratory configuration, patient demographics, orders, test results, reports, audit events, and technical information needed to operate and secure the service.",
+        body: "Depending on the LabSpace, the service may process account and contact details, laboratory configuration, patient demographics, orders, test results, reports, audit events, and technical information needed to operate and secure the service.",
       },
       {
         heading: "Purpose and roles",
@@ -71,7 +71,7 @@ const documents: Record<
       },
       {
         heading: "Individual requests",
-        body: "Patients should generally contact the laboratory that manages their records. Workspace administrators can direct privacy or data-subject requests to the service operator using the support contact published in the final notice.",
+        body: "Patients should generally contact the laboratory that manages their records. LabSpace administrators can direct privacy or data-subject requests to the service operator using the support contact published in the final notice.",
       },
       {
         heading: "Regional rights and transfers",
@@ -86,7 +86,7 @@ const documents: Record<
     sections: [
       {
         heading: "Laboratory obligations",
-        body: "The laboratory is responsible for determining its lawful basis to collect and use patient information, providing required notices, limiting access to authorized users, and configuring the service appropriately for its workflow.",
+        body: "The laboratory is responsible for determining its lawful basis to collect and use patient information, providing required notices, limiting access to authorized users, and configuring the service appropriately for its procedures.",
       },
       {
         heading: "Processor terms",

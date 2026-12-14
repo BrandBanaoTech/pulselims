@@ -8,7 +8,16 @@ export type PriorityEnum = "Routine" | "Urgent" | "STAT";
 export type DiscountTypeEnum = "percentage" | "flat" | "none";
 export type PaymentMethodEnum = "Cash" | "UPI" | "Card" | "Net_Banking" | "Insurance" | "none";
 export type PaymentStatusEnum = "Unpaid" | "Partial" | "Paid" | "Refunded";
-export type IntakeStatusEnum = "registered" | "sample_collected" | "processing" | "completed" | "cancelled";
+export type IntakeStatusEnum =
+  | "registered"
+  | "sample_collected"
+  | "sample_received"
+  | "sample_rejected"
+  | "processing"
+  | "verification"
+  | "ready"
+  | "completed"
+  | "cancelled";
 
 // ==========================================
 // 2. DTO INTERFACES
@@ -18,6 +27,7 @@ export interface PatientPayload {
   age: number;
   gender: GenderEnum;
   phone: string;
+  email?: string;
   address?: string;
 }
 
@@ -32,6 +42,7 @@ export interface LabTest {
 
 export interface ClinicalPayload {
   priority: PriorityEnum;
+  doctor_id?: string;
   doctor_reference?: string;
   clinical_notes?: string;
   test_ids: string[]; // UUID4 strings
@@ -53,11 +64,21 @@ export interface IntakeCreatePayload {
 
 export interface IntakeUpdatePayload {
   status?: IntakeStatusEnum;
-  sample_collection_date?: string;
-  clinical_notes?: string;
+  rejection_reason?: string;
   additional_payment?: number;
   payment_method?: PaymentMethodEnum;
+  patient_name?: string;
+  patient_phone?: string;
+  patient_age?: number;
+  patient_gender?: GenderEnum;
+  patient_address?: string | null;
+  referring_doctor_id?: string | null;
+  priority?: PriorityEnum;
+  clinical_notes?: string | null;
   test_ids?: string[];
+  patient_email?: string | null;
+  tests?: string[];
+  billing?: BillingPayload;
 }
 
 export interface IntakeResponse {
@@ -68,18 +89,29 @@ export interface IntakeResponse {
   
   patient_name: string;
   patient_phone: string;
+  patient_email?: string | null;
   patient_age: number;
   patient_gender: GenderEnum;
-  patient_address?: string;
+  patient_address?: string | null;
   
   priority: PriorityEnum;
   referring_doctor?: string;
-  clinical_notes?: string;
+  referring_doctor_id?: string | null;
+  clinical_notes?: string | null;
   test_ids: string[];
   
   status: IntakeStatusEnum;
   intake_date: string;
   sample_collection_date?: string;
+  sample_received_at?: string | null;
+  processing_started_at?: string | null;
+  verification_started_at?: string | null;
+  ready_at?: string | null;
+  completed_at?: string | null;
+  cancelled_at?: string | null;
+  report_released_at?: string | null;
+  turnaround_due_at?: string | null;
+  rejection_reason?: string | null;
   updated_at?: string;
   
   payment_status: PaymentStatusEnum;
@@ -91,6 +123,15 @@ export interface IntakeResponse {
   net_amount: number;
   paid_amount: number;
   balance_due: number;
+}
+
+export interface PaymentCollectionRecord {
+  id: string;
+  intake_id: string;
+  amount: number;
+  payment_method: PaymentMethodEnum;
+  collector_name: string | null;
+  created_at: string;
 }
 
 export interface ListIntakesParams {
@@ -116,6 +157,23 @@ export const intakeService = {
 
   updateIntake: async (intakeId: string, payload: IntakeUpdatePayload): Promise<IntakeResponse> => {
     const response = await api.put<IntakeResponse>(`/intakes/${intakeId}`, payload);
+    return response.data;
+  },
+
+  collectBalance: async (
+    intakeId: string,
+    amount: number,
+    paymentMethod: PaymentMethodEnum,
+  ): Promise<IntakeResponse> => {
+    const response = await api.put<IntakeResponse>(`/intakes/${intakeId}`, {
+      additional_payment: amount,
+      payment_method: paymentMethod,
+    });
+    return response.data;
+  },
+
+  listPaymentCollections: async (intakeId: string): Promise<PaymentCollectionRecord[]> => {
+    const response = await api.get<PaymentCollectionRecord[]>(`/intakes/${intakeId}/payments`);
     return response.data;
   },
 

@@ -1,6 +1,6 @@
 import uuid
 import enum
-from sqlalchemy import Column, String, DateTime, ForeignKey, UniqueConstraint, Index, JSON, Enum as SQLEnum, Uuid
+from sqlalchemy import Boolean, Column, String, DateTime, ForeignKey, UniqueConstraint, Index, JSON, Enum as SQLEnum, Uuid, Integer
 # from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -38,6 +38,13 @@ class LabMembership(Base):
     # 🛡️ 2-Step OTP Verification Fields (Encrypted/Hashed)
     otp_hash = Column(String(255), nullable=True, doc="Hashed OTP for verifying staff invitations.")
     otp_expires_at = Column(DateTime(timezone=True), nullable=True, doc="Expiration timestamp for the OTP.")
+    otp_attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    account_setup_required = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
 
     # Audit Timestamps
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

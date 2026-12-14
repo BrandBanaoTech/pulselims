@@ -3,69 +3,62 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { 
-  Building2, Users, ShieldAlert, ChevronLeft, 
-  Settings2, AlertCircle, Plus, Trash2, Mail, Lock,
-  MapPin, Palette, FileSignature,
+  Building2, Users, ShieldAlert, AlertCircle, Trash2, Lock,
   FlaskConical,
-  FileText
+  FileText,
+  Stethoscope,
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { labService, LabResponse } from "@/features/labs/api/lab.service";
 import { LabProfileTab } from "@/features/labs/components/LabProfileTab";
 import { TestDictionaryTab } from "@/features/labs/components/TestDictionaryTab";
+import { TeamAccessPanel } from "@/features/labs/components/TeamAccessPanel";
 import ReportTemplateTab from "@/features/labs/components/ReportTemplatesTab";
+import { DoctorsPanel } from "@/features/labs/components/DoctorsPanel";
 
-type SettingsTab = "profile" | "report" | "team" | "tests" | "danger";
+type SettingsTab = "profile" | "report" | "team" | "tests" | "doctors" | "danger";
 
 const NAVIGATION_TABS = [
   { id: "profile", label: "Labspace Profile", icon: Building2, isDanger: false },
   { id: "report", label: "Report Templates", icon: FileText, isDanger: false },
   { id: "tests", label: "Test Dictionary", icon: FlaskConical, isDanger: false },
   { id: "team", label: "Team & Access", icon: Users, isDanger: false },
+  { id: "doctors", label: "Referring Doctors", icon: Stethoscope, isDanger: false },
   { id: "danger", label: "Danger Zone", icon: ShieldAlert, isDanger: true },
-];
-
-const PROFILE_SECTIONS = [
-  { id: "section-core", label: "Core Details", icon: Building2 },
-  { id: "section-location", label: "Location", icon: MapPin },
-  { id: "section-branding", label: "Branding", icon: Palette },
-  { id: "section-compliance", label: "Compliance", icon: FileSignature },
 ];
 
 export default function SettingsPage() {
   const router = useRouter();
-  const { activeLab } = useAuthStore();
+  const { activeLab, user, hasPermission } = useAuthStore();
+  const canManageTeam = hasPermission("manage_users");
+  const canManageDoctors = hasPermission("manage_doctors");
+  const isOwner = user?.role.toLowerCase() === "owner";
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   
-  const [labData, setLabData] = useState<LabResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [labResult, setLabResult] = useState<{
+    labId: string;
+    data: LabResponse | null;
+  } | null>(null);
+  const labData = labResult?.labId === activeLab ? labResult.data : null;
+  const isLoading = Boolean(activeLab) && labResult?.labId !== activeLab;
 
   // Securely fetch lab context
   useEffect(() => {
     if (!activeLab) return;
     
     let isMounted = true;
-    setIsLoading(true);
     
     labService.getLabDetails(activeLab)
       .then((data) => {
-        if (isMounted) setLabData(data);
+        if (isMounted) setLabResult({ labId: activeLab, data });
       })
-      .catch((err) => console.error("Failed to fetch lab details", err))
-      .finally(() => {
-        if (isMounted) setIsLoading(false);
+      .catch((err) => {
+        console.error("Failed to fetch lab details", err);
+        if (isMounted) setLabResult({ labId: activeLab, data: null });
       });
 
     return () => { isMounted = false; };
   }, [activeLab]);
-
-  // Smooth scroll jump helper
-  const scrollToSection = (sectionId: string) => {
-    const target = document.getElementById(sectionId);
-    if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  };
 
   // ==========================================
   // SKELETON LOADING UI (Zero Layout Shift)
@@ -103,15 +96,15 @@ export default function SettingsPage() {
             <AlertCircle className="text-slate-400" size={36} strokeWidth={2} />
           </div>
         </div>
-        <h2 className="text-2xl font-black text-slate-900 tracking-tight mb-2">Workspace Unavailable</h2>
+        <h2 className="text-2xl font-black text-slate-900 tracking-tight mb-2">LabSpace unavailable</h2>
         <p className="text-slate-500 text-sm max-w-md mb-8 font-medium leading-relaxed">
-          We could not load the configuration for this workspace. It may have been permanently deleted or your administrative access was revoked.
+          We could not load this LabSpace. It may have been deleted, or your administrative access may have been removed.
         </p>
         <button 
-          onClick={() => router.push('/dashboard')} 
+          onClick={() => router.push('/intakes')}
           className="px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold rounded-xl shadow-lg shadow-slate-900/20 transition-all focus:ring-2 focus:ring-slate-900 focus:ring-offset-2 outline-none"
         >
-          Return to Dashboard
+          Return to Patient Intakes
         </button>
       </div>
     );
@@ -138,7 +131,7 @@ export default function SettingsPage() {
             <Settings2 size={16} strokeWidth={2.5} />
             <span className="text-[10px] font-black uppercase tracking-widest">Configuration Console</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">Workspace Settings</h1>
+          <h1 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">LabSpace settings</h1>
           <p className="text-sm font-medium text-slate-500 mt-2.5 leading-relaxed max-w-2xl">
             Manage compliance metadata, configure team access protocols, and control deep system integrations for <span className="font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded-md border border-slate-200/60">{labData.name}</span>.
           </p>
@@ -150,7 +143,10 @@ export default function SettingsPage() {
       {/* 2. MINIMALIST TAB NAVIGATION (Vercel Style) */}
       <div className="sticky top-0 z-30 pt-2 pb-4 bg-[#F8FAFC]/90 backdrop-blur-xl border-b border-slate-200/80 mb-6">
         <nav className="flex items-center gap-6 overflow-x-auto no-scrollbar">
-          {NAVIGATION_TABS.map((tab) => {
+          {NAVIGATION_TABS.filter((tab) => (
+            (tab.id !== "team" || canManageTeam)
+            && (tab.id !== "doctors" || canManageDoctors)
+          )).map((tab) => {
             const isActive = activeTab === tab.id;
             const Icon = tab.icon;
 
@@ -197,53 +193,15 @@ export default function SettingsPage() {
         {/* PROFILE TAB */}
         {activeTab === "profile" && <LabProfileTab labData={labData} />}
         
-        {/* TEAM & ACCESS TAB (Premium Empty State) */}
-        {activeTab === "team" && (
-          <div className="animate-in fade-in zoom-in-95 duration-300">
-            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden relative min-h-[500px] flex flex-col items-center justify-center">
-              
-              {/* Fake UI Background (Blurred Data Grid) */}
-              <div className="absolute inset-0 opacity-[0.15] pointer-events-none select-none overflow-hidden flex flex-col">
-                <div className="h-16 border-b border-slate-200 w-full flex items-center px-8 gap-4">
-                  <div className="w-8 h-8 bg-slate-200 rounded-full"></div>
-                  <div className="w-32 h-4 bg-slate-200 rounded-md"></div>
-                  <div className="w-16 h-4 bg-slate-200 rounded-md ml-auto"></div>
-                </div>
-                {[1, 2, 3, 4, 5].map((i) => (
-                  <div key={i} className="flex items-center px-8 py-5 border-b border-slate-100 gap-8">
-                    <div className="w-48 h-4 bg-slate-200 rounded-md"></div>
-                    <div className="w-32 h-4 bg-slate-200 rounded-md"></div>
-                    <div className="w-24 h-4 bg-slate-200 rounded-md ml-auto"></div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Glassmorphism Foreground */}
-              <div className="relative z-10 flex flex-col items-center text-center p-8 max-w-lg bg-white/70 backdrop-blur-xl border border-white/50 rounded-3xl shadow-2xl">
-                <div className="relative mb-6">
-                  <div className="w-20 h-20 bg-gradient-to-tr from-slate-800 to-slate-900 text-white rounded-3xl flex items-center justify-center shadow-inner relative z-10">
-                    <Users size={32} strokeWidth={2} />
-                  </div>
-                  <div className="absolute -top-3 -right-3 w-10 h-10 bg-white border border-slate-100 rounded-full flex items-center justify-center shadow-md z-20">
-                    <Mail size={16} className="text-blue-500" />
-                  </div>
-                </div>
-
-                <span className="px-3.5 py-1.5 bg-teal-50 text-teal-700 border border-teal-100 text-[10px] font-black uppercase tracking-widest rounded-full shadow-sm mb-5">
-                  Coming Soon
-                </span>
-                <h3 className="text-2xl font-black text-slate-900 tracking-tight">Collaborate with your staff</h3>
-                <p className="text-slate-500 text-sm mt-3 font-medium leading-relaxed mb-8">
-                  Invite pathologists, phlebotomists, and front-desk operators to this workspace. Manage role-based permissions, access controls, and audit logs.
-                </p>
-
-                <button disabled className="px-8 py-3.5 bg-slate-100 text-slate-400 text-sm font-bold rounded-xl flex items-center gap-2 cursor-not-allowed border border-slate-200 transition-all">
-                  <Plus size={18} strokeWidth={3} /> Invite Team Member
-                </button>
-              </div>
-            </div>
-          </div>
+        {activeTab === "team" && canManageTeam && user && (
+          <TeamAccessPanel
+            labId={labData.id}
+            currentUserId={user.id}
+            isOwner={isOwner}
+          />
         )}
+
+        {activeTab === "doctors" && canManageDoctors && <DoctorsPanel />}
 
         {/* REPORT TEMPLATES TAB */}
         {activeTab === "report" && <ReportTemplateTab labData={labData} />}
@@ -267,18 +225,18 @@ export default function SettingsPage() {
                 </div>
 
                 <div className="flex-1 w-full">
-                  <h3 className="text-xl font-black text-slate-900 tracking-tight">Delete Workspace</h3>
+                  <h3 className="text-xl font-black text-slate-900 tracking-tight">Delete LabSpace</h3>
                   <p className="text-slate-500 text-sm mt-2 font-medium leading-relaxed max-w-2xl">
-                    Permanently remove your workspace and all of its contents from the PulseLIMS platform. This action is <span className="font-bold text-red-600">not reversible</span> and will destroy all patient records, diagnostic history, and staff associations.
+                    Permanently remove this LabSpace and its contents from PulseLIMS. This action is <span className="font-bold text-red-600">not reversible</span> and will destroy all patient records, diagnostic history, and staff associations.
                   </p>
                   
                   <div className="mt-8 p-5 bg-slate-50 border border-slate-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="min-w-0">
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Target Workspace</p>
+                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Target LabSpace</p>
                       <span className="text-sm font-bold text-slate-900 font-mono tracking-tight bg-white px-2 py-1 rounded border border-slate-200 shadow-sm truncate block">{labData.name}</span>
                     </div>
                     <button disabled className="w-full sm:w-auto px-6 py-3 bg-red-50 text-red-400 hover:text-red-500 text-sm font-bold rounded-xl flex items-center justify-center gap-2 cursor-not-allowed border border-red-100 transition-colors shrink-0">
-                      <Trash2 size={18} strokeWidth={2.5} /> Terminate Workspace
+                      <Trash2 size={18} strokeWidth={2.5} /> Delete LabSpace
                     </button>
                   </div>
                   <p className="text-xs text-slate-400 font-semibold mt-4 flex items-center gap-1.5">

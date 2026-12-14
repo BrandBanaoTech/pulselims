@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { isAxiosError } from "axios";
 import { 
-  Loader2, AlertTriangle, ArrowRight, ArrowLeft, 
+  HeartPulse, AlertTriangle, ArrowRight, ArrowLeft,
   ShieldCheck, Lock, Eye, EyeOff, 
   Smartphone
 } from "lucide-react";
@@ -84,7 +84,7 @@ export function LoginForm() {
     if (defaultLabId) {
       router.push("/intakes");
     } else {
-      toast.success("Please register or join your lab workspace.");
+      toast.success("Please register or join your LabSpace.");
       router.push("/onboarding");
     }
   }, [router, setAuth]);
@@ -271,7 +271,7 @@ export function LoginForm() {
             disabled={isLoading || !isStep1Valid}
             className="w-full flex items-center justify-center gap-2 py-3.5 px-4 bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm rounded-xl transition-all shadow-lg shadow-teal-500/30 disabled:opacity-50 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed mt-2 group"
           >
-            {isLoading ? <Loader2 className="animate-spin" size={18} /> : "Get OTP on Registered Email"}
+            {isLoading ? <HeartPulse className="animate-pulse" size={18} aria-hidden="true" /> : "Get OTP on Registered Email"}
             {!isLoading && isStep1Valid && <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />}
           </button>
           <div className="flex items-center gap-3 py-1" aria-hidden="true">
@@ -327,7 +327,7 @@ export function LoginForm() {
               className="w-2/3 flex items-center justify-center gap-2 py-3.5 px-4 bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm rounded-xl transition-all shadow-lg shadow-teal-500/30 disabled:opacity-50 disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed"
             >
               {isLoading ? (
-                <><Loader2 className="animate-spin" size={18} /> Verifying...</>
+                <><HeartPulse className="animate-pulse" size={18} aria-hidden="true" /> Verifying…</>
               ) : "Verify & Sign In"}
             </button>
           </div>

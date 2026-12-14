@@ -1,7 +1,7 @@
 "use client";
 
 import { memo } from "react";
-import { Clock, File, FilePenLine, FileText, ShieldAlert, SquarePen } from "lucide-react";
+import { AlertTriangle, Clock, FilePenLine, ShieldAlert, SquarePen } from "lucide-react";
 import { StatusBadge } from "@/components/ui/Badge";
 import type { IntakeRecord } from "../schemas/intake.schema";
 import { IntakeActionsMenu } from "./IntakeActionsMenu";
@@ -11,8 +11,11 @@ export interface IntakeActions {
   toggleMenu?: (id: string) => void;
   view?: (id: string) => void;
   edit?: (data: IntakeRecord) => void;
-  updateStatus?: (id: string, current: string) => void;
+  updateStatus?: (id: string, next: IntakeRecord["status"]) => void;
   collectBalance?: (data: IntakeRecord) => void;
+  rejectSample?: (data: IntakeRecord) => void;
+  printLabel?: (data: IntakeRecord) => void;
+  showWorkflowHistory?: (data: IntakeRecord) => void;
   delete?: (id: string, name: string) => void;
 }
 
@@ -21,10 +24,12 @@ const CURRENCY = (num?: number) => (Number(num) || 0).toLocaleString('en-IN', { 
 
 export const IntakeRow = memo(({ 
   data = {}, 
-  actions = {}
+  actions = {},
+  currentTime,
 }: { 
   data?: Partial<IntakeRecord>; 
   actions?: IntakeActions;
+  currentTime: number;
 }) => {
   const { 
     id = "", 
@@ -39,14 +44,35 @@ export const IntakeRow = memo(({
     net_amount = 0, 
     balance_due = 0, 
     status = "registered", 
-    intake_date 
+    intake_date,
+    turnaround_due_at,
   } = data;
 
   const isOpen = actions.isMenuOpen?.(id);
+  const statusLabels: Record<string, string> = {
+    registered: "Registered",
+    sample_collected: "Collected",
+    sample_received: "Received",
+    sample_rejected: "Rejected",
+    processing: "Processing",
+    verification: "Verification",
+    ready: "Ready",
+    completed: "Completed",
+    cancelled: "Cancelled",
+  };
+  const isTatTracked = ["sample_received", "processing", "verification"].includes(status);
+  const remainingMs = turnaround_due_at ? new Date(turnaround_due_at).getTime() - currentTime : null;
+  const isTatOverdue = isTatTracked && remainingMs !== null && remainingMs < 0;
+  const isTatDueSoon = isTatTracked && remainingMs !== null && remainingMs >= 0 && remainingMs <= 2 * 60 * 60 * 1000;
+  const tatHours = remainingMs === null ? 0 : Math.max(1, Math.ceil(Math.abs(remainingMs) / 3_600_000));
 
   // 🚀 Robust null-safety guarding against backend returning `null` instead of `[]`
-  const safeTests = Array.isArray(tests) ? tests : [];
-  const safeTestIds = Array.isArray(test_ids) ? test_ids : [];
+  const safeTests: string[] = Array.isArray(tests)
+    ? tests.filter((test): test is string => typeof test === "string")
+    : [];
+  const safeTestIds: string[] = Array.isArray(test_ids)
+    ? test_ids.filter((testId): testId is string => typeof testId === "string")
+    : [];
   const displayTests = safeTests.length > 0 ? safeTests : safeTestIds;
 
   return (
@@ -92,8 +118,8 @@ export const IntakeRow = memo(({
             <span className="text-[10px] font-medium text-slate-400 italic">No tests assigned</span>
           ) : (
             <>
-              {displayTests.slice(0, 2).map((test: any, idx: number) => {
-                const testLabel = typeof test === 'string' ? test : (test?.name || test?.code || `TEST-${idx + 1}`);
+              {displayTests.slice(0, 2).map((test, idx) => {
+                const testLabel = test || `TEST-${idx + 1}`;
                 return (
                   <span key={idx} className={`${CHIP} bg-white/80 backdrop-blur-sm text-slate-700 border-slate-200/80 truncate max-w-[120px]`}>
                     {testLabel}
@@ -131,12 +157,7 @@ export const IntakeRow = memo(({
       <div role="cell" className="col-span-2 flex lg:flex-col lg:items-start items-center">
         <span className="lg:hidden w-24 shrink-0 text-xs font-semibold text-slate-400 uppercase">Status</span>
         <div className="flex flex-wrap gap-1.5 items-center min-w-0">
-          <button 
-            onClick={(e) => { e.stopPropagation(); actions.updateStatus?.(id, status); }} 
-            className="outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-md block transition-transform active:scale-95 bg-white/40 backdrop-blur-sm hover:bg-white/80"
-          >
-            <StatusBadge status={status as any} label={status} isPulsing={status === 'processing'} />
-          </button>
+          <StatusBadge status={status} label={statusLabels[status] || status} isPulsing={status === "processing"} />
           {priority === "STAT" && (
             <span className={`${CHIP} bg-rose-50 text-rose-700 border-rose-200/80 flex items-center gap-1`}>
               <ShieldAlert size={10} strokeWidth={2.5} /> STAT
@@ -148,13 +169,23 @@ export const IntakeRow = memo(({
               {new Date(intake_date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
             </div>
           )}
+          {isTatOverdue && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-rose-700" title="Test turnaround time has passed">
+              <AlertTriangle size={10} /> Overdue {tatHours}h
+            </span>
+          )}
+          {isTatDueSoon && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-700" title="Test turnaround time is approaching">
+              <Clock size={10} /> Due in {tatHours}h
+            </span>
+          )}
         </div>
       </div>
 
       {/* 5. Actions (Col Span: 2) */}
       <div role="cell" className="col-span-2 flex items-center lg:justify-end gap-2 mt-3 lg:mt-0 pt-3 lg:pt-0 border-t border-slate-100/50 lg:border-none">
         <div className="flex items-center gap-1.5">
-          {status == "registered"  && (
+          {(status == "registered" || status == "processing") && (
             <button 
               onClick={(e) => { 
                 e.stopPropagation(); 
@@ -169,7 +200,7 @@ export const IntakeRow = memo(({
               </div>
             </button>
           )}
-          {status == "processing"  && (
+          {["processing", "verification", "ready"].includes(status) && (
             <button
               onClick={(e) => { e.stopPropagation(); actions.view?.(id); }} 
               className="p-1.5 text-slate-600 hover:text-teal-600 hover:bg-white/80 rounded-lg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-teal-500 shadow-sm border border-transparent hover:border-slate-200/60 backdrop-blur-sm"
@@ -177,7 +208,11 @@ export const IntakeRow = memo(({
             >
               <div className="flex jusify-center gap-1 text-xs">
                 <FilePenLine size={14} strokeWidth={1.5} />
-               <span>Report</span>
+               <span>
+                 {status === "ready"
+                   ? data.report_released_at ? "View Report" : "View / Release"
+                   : status === "verification" ? "Verify Report" : "Report"}
+               </span>
               </div>
             </button>
           )}

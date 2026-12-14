@@ -1,0 +1,50 @@
+{
+  "direction": "ltr",
+  "buttonLabel": "Brauchen Sie Hilfe?",
+  "agentName": "Labor-Workflow-Agent",
+  "status": "Bereit",
+  "subtitle": "Lokale Anleitung für Laborabläufe",
+  "languageLabel": "Sprache",
+  "translationDraftLabel": "Entwurf",
+  "closeLabel": "Schließen",
+  "languageLoadError": "Diese Sprache konnte nicht geladen werden. Bitte versuchen Sie es erneut oder wählen Sie Englisch.",
+  "privacyNotice": "Keine Patientendaten. Nur Anleitung für Arbeitsabläufe.",
+  "welcome": "Fragen Sie zu einem Labor-Workflow. Dieser Leitfaden greift nicht auf Datensätze zu und nimmt keine Änderungen vor.",
+  "suggestedQuestionsLabel": "Vorgeschlagene Fragen",
+  "inputLabel": "Den Labor-Workflow-Agenten fragen",
+  "placeholder": "Geben Sie eine Frage zum Labor-Workflow ein...",
+  "sendLabel": "Senden",
+  "footerNote": "Kein generatives Modell und kein Werkzeug für klinische Entscheidungen.",
+  "questions": {
+    "intake": "Wie registriere und verfolge ich eine Probe?",
+    "report": "Was sollte ich vor der Freigabe eines Berichts überprüfen?",
+    "analytics": "Wo kann ich die Laborleistung ansehen?",
+    "billing": "Wie erfasse ich eine Zahlung?",
+    "settings": "Wie aktualisiere ich die Laboreinstellungen?"
+  },
+  "replies": {
+    "clinical": "Ich kann klinische Ergebnisse nicht interpretieren, keine Diagnose stellen und keine Behandlung empfehlen. Lassen Sie validierte Ergebnisse von einem autorisierten Kliniker oder Pathologen im geeigneten Patientenkontext prüfen. Dieser Leitfaden greift nicht auf Patientenakten zu.",
+    "fallback": "Ich kann Sie durch Probeneingang, Berichtsworflow, Laboranalysen, Abrechnung und Einstellungen führen. Ich greife nicht auf Patientenakten zu und nehme keine Änderungen vor. Wählen Sie eine vorgeschlagene Frage oder fragen Sie zu einem Arbeitsablauf.",
+    "intake": "Verwenden Sie Patientenaufnahmen, um angeforderte Tests zu registrieren, die Probenentnahme und den Zustand der Probe zu erfassen und die Probe durch den Laborworkflow zu verfolgen. Prüfen Sie Identifikatoren anhand von Quelldokumenten in Ihrem LIMS; geben Sie hier keine Patientendaten ein.",
+    "report": "Folgen Sie vor der Freigabe dem genehmigten Prüf- und Qualitätskontrollprozess Ihres Labors und gleichen Sie den Datensatz mit validierten Quelldaten ab. Dieser Leitfaden kann Ergebnisse nicht anzeigen oder bewerten. Verwenden Sie für einen freigegebenen Bericht den autorisierten und protokollierten Korrektur- oder Änderungsworkflow, anstatt den Datensatz zu überschreiben.",
+    "analytics": "Laboranalysen zeigen zusammengefasste Angaben zu Arbeitslast, Berichtszustellung, Entnahmen und Durchlaufzeiten. Verwenden Sie die Periodensteuerung zum Vergleich von Aktivitäten und laden Sie anschließend eine CSV-Datei herunter oder drucken Sie die Zusammenfassung. Dieser Leitfaden liest keine einzelnen Patientenakten.",
+    "billing": "Öffnen Sie Abrechnung, um finanzielle Vorgänge und Salden zu prüfen. Erfassen Sie eine Zahlung erst nach Bestätigung des Betrags und der Zahlungsreferenz und folgen Sie den Laborrichtlinien für Rückerstattungen oder Korrekturen.",
+    "settings": "Verwenden Sie Einstellungen, um das Laborprofil, den Testkatalog und die für Ihre Rolle verfügbaren Arbeitsbereichsoptionen zu verwalten. Lassen Sie Katalogänderungen vor der Nutzung in laufenden Arbeiten von der autorisierten Prüfperson des Labors bestätigen."
+  },
+  "actions": {
+    "intake": "Patientenaufnahmen öffnen",
+    "report": "Verlauf öffnen",
+    "analytics": "Laboranalysen öffnen",
+    "billing": "Abrechnung öffnen",
+    "settings": "Einstellungen öffnen"
+  },
+  "keywords": {
+    "fallback": [],
+    "clinical": ["interpretieren", "Diagnose", "Symptom", "Behandlung", "Medikament", "Patientenergebnis", "Testergebnis", "Laborwert", "ist das normal", "was bedeutet", "hohes Ergebnis", "niedriges Ergebnis", "auffälliges Ergebnis", "kritisches Ergebnis"],
+    "intake": ["Aufnahme", "registrieren", "Probe", "Muster", "Entnahme", "entnehmen"],
+    "report": ["Bericht", "prüfen", "freigeben", "ändern", "bearbeiten", "Qualitätskontrolle", "QC"],
+    "analytics": ["Analysen", "Dashboard", "Leistung", "Durchlaufzeit", "TAT", "Arbeitslast", "Kennzahlen"],
+    "billing": ["Abrechnung", "Zahlung", "Rechnung", "Saldo", "offen", "Einzug"],
+    "settings": ["Einstellungen", "konfigurieren", "Katalog", "Test", "Team", "Personal", "Profil"]
+  }
+}

@@ -1,0 +1,171 @@
+{
+  "metadata": {
+    "title": "Dokumentation | PulseLIMS",
+    "description": "Praktiska installations- och driftsguider för laboratorieintag, provspårning, rapportgodkännanden, skyddad delning och starta kontroller.",
+    "openGraphTitle": "PulseLIMS dokumentation",
+    "openGraphDescription": "Ställ in och driva LabFlow med tydliga, praktiska guider."
+  },
+  "navDocumentation": "Dokumentation",
+  "home": "Hemsidan",
+  "hero": {
+    "eyebrow": "Dokumentation",
+    "title": "En praktisk guide för att köra din LabSpace",
+    "description": "Börja med dina laboratorieinställningar, följ sedan en order från intag genom provhantering, rapportgodkännande och leverans.",
+    "tags": [
+      "LabSpace setup",
+      "Specimen tracking",
+      "Rapportstyrning",
+      "Operativa kontroller"
+    ]
+  },
+  "languagePicker": "Läs denna guide på ett annat språk",
+  "languageDraftLabel": "Draft",
+  "languageReviewNote": "Maskinöversättningsutkast: har en flytande laboratorieunderlagsgranskare verifiera denna vägledning innan den förlitar sig på den.",
+  "contentsTitle": "På denna sida",
+  "sections": [
+    {
+      "id": "setup-lab",
+      "eyebrow": "01 LabSpace",
+      "title": "Ställ in din PULSEPRODON",
+      "listType": "ordered",
+      "items": [
+        "Skapa LabSpace med ett namngivet ägarkonto och ett starkt unikt lösenord.",
+        "Fullständig laboratorieidentitet, kontakt, tidszon, adress, logotyp och rapportmallinställningar.",
+        "Bjud in personal och granskare med den minsta tillgång som behövs för deras arbete.",
+        "Använd syntetiska poster för att repetera LabFlow innan du anger riktig patientinformation."
+      ],
+      "callout": {
+        "tone": "info",
+        "text": "Håll produktionsuppgifter och postleverantörstokens i en godkänd hemlighetschef. Kopiera dem inte till biljetter, provdata eller den här guiden."
+      }
+    },
+    {
+      "id": "configure-tests",
+      "eyebrow": "02 Diagnostisk ordbok",
+      "title": "Konfigurera testinformation innan du rapporterar",
+      "paragraphs": [
+        "I Diagnostic Dictionary, granska varje test och parameter som används av ditt laboratorium. Ange tillämplig enhet, referensvärde eller intervall, resultattyp, önskad status och aktivt tillstånd enligt ditt laboratoriums godkända förfaranden och analysmetod.",
+        "Kopiera inte ett generiskt intervall utan att bekräfta att det är lämpligt för din metod och patientpopulation. PulseLIMS registrerar konfigurerade enheter och referensintervaller med rapportversionen så att en äldre släppt rapport inte tyst ändras när ordboken redigeras senare."
+      ],
+      "callout": {
+        "tone": "warning",
+        "text": "Om en sl?ppt rapport saknar sammanhang ska du korrigera konfigurationen och skapa en ?ndring. Redigera aldrig en sl?ppt version och h?rled aldrig en enhet eller ett intervall i efterhand."
+      }
+    },
+    {
+      "id": "register-intakes",
+      "eyebrow": "03 · Patientintag",
+      "title": "Registrera och uppdatera ett intag",
+      "paragraphs": [
+        "Öppna patientintag och välj nytt intag. Bekräfta patientuppgifter, begärda tester, refererande kliniker, prioritet och betalningsinformation innan du sparar. Anslutningsnumret är den pålitliga identifieraren för etiketter, kösökningar och rapportsökning.",
+        "Intagsdetaljer kan korrigeras medan ordern fortfarande är i ett redigerbart operativt tillstånd. Slutförda register är lättlästa; använd den stödda korrigeringen eller ändringsprocessen istället för att ändra en slutförd rekord."
+      ]
+    },
+    {
+      "id": "track-specimens",
+      "eyebrow": "04 · Specimen tracking",
+      "title": "Spåra provet vid varje handoff",
+      "paragraphs": [
+        "Använd intagsåtgärdsmenyn för att skriva ut en streckkodsetikett. Registrera insamling och kvitto när de händer, flytta sedan provet genom bearbetning och verifiering. Statusen ska berätta för nästa person vilken åtgärd som förväntas."
+      ],
+      "listType": "unordered",
+      "items": [
+        "Insamling och insamlingstid",
+        "Ta emot i laboratoriet",
+        "Processing ägande",
+        "Verifiering och slutförande"
+      ],
+      "afterList": [
+        "Om ett prov avvisas, välj den mest specifika tillgängliga orsaken och följ ditt laboratoriums minnesprocedur. Turnaround varningar är operativa prompts, inte kliniska brådskande bedömningar."
+      ]
+    },
+    {
+      "id": "report-lifecycle",
+      "eyebrow": "05 · Rapportkontroll",
+      "title": "Granska, godkänna och släppa rapporter",
+      "cards": [
+        {
+          "title": "Draft",
+          "description": "Ange resultat och rapportspecifika anteckningar; spara ändringar i utkastet."
+        },
+        {
+          "title": "Granskad",
+          "description": "En granskare registrerar att resultaten är redo för godkännande."
+        },
+        {
+          "title": "Godkänd",
+          "description": "En auktoriserad approver accepterar denna rapport version."
+        },
+        {
+          "title": "Släppt",
+          "description": "Versionen blir oföränderlig och kan skrivas ut eller delas."
+        }
+      ],
+      "afterList": [
+        "Varje version har en revisionshistoria med skådespelare och tid. Om ett släppt resultat måste ändras, skapa en ändrad version som bevarar det frigivna rekordet och dess föräldraförhållande. Följ ditt laboratoriums oberoende granskning och sign-off procedurer."
+      ]
+    },
+    {
+      "id": "share-reports",
+      "eyebrow": "06 Leverans",
+      "title": "Dela rapporter med omsorg",
+      "paragraphs": [
+        "Endast släppta rapporter kan delas. Bekräfta patienttillstånd, välj den avsedda patienten eller hänvisande läkare och verifiera mottagarens adress innan du skapar en skyddad länk. Länkar löper ut och kan återkallas av labbpersonal.",
+        "Email levererar åtkomstkoden. WhatsApp öppnar ett användarkontrollerat meddelande som endast innehåller den skyddade länken; koden levereras fortfarande till mottagaren via e-post. Skicka aldrig rapportinnehåll eller åtkomstkoder i ett oskyddat meddelande."
+      ]
+    },
+    {
+      "id": "subscriptions",
+      "eyebrow": "07 · Planer och fakturering",
+      "title": "Begär en plan och tillämpa en kupong",
+      "paragraphs": [
+        "Publicerade planer visar månatliga och årliga INR prissättning. LabSpace-ägare kan begära en prenumeration från Billing, validera en berättigad kupong och granska det rabatterade beloppet innan de skickas in. Begäran kvarstår i väntan tills en administratör självständigt verifierar betalning och registrerar faktureringsperioden. Kontakta din faktureringsadministratör för betalningsanvisningar; PulseLIMS samlar inte in kortdetaljer, genererar fakturor eller automatiskt förnyar prenumerationer.",
+        "Planpriserna snapshotted för varje förfrågan; planredigeringar skriver inte om befintliga förfrågningar. Kupongkoder kontrolleras för aktivering, utgång, planberättigande och inlösengränser på servern. Håll betalningsreferenser utan känslig patientinformation."
+      ]
+    },
+    {
+      "id": "health-recovery",
+      "eyebrow": "08 · Operationer",
+      "title": "Kontrollera service hälsa och återhämtning",
+      "endpoints": [
+        {
+          "path": "/health",
+          "description": "bekräftar att API-processen är responsiv."
+        },
+        {
+          "path": "/health/ready",
+          "description": "kontrollerar databasanslutning."
+        }
+      ],
+      "paragraphs": [
+        "Ett beredskapssvar ersätter inte övervakning av databasleverantören, postleverans eller frontend.",
+        "Skapa säkerhetskopior med hjälp av den hanterade databasleverantörens rekommenderade process och repetera restaurering i en isolerad stagingmiljö. Kontrollera både dataintegritet och applikationsbeteende efter återställning. Ett backupjobb utan en lyckad repetition är inte en testad återhämtningsplan."
+      ]
+    },
+    {
+      "id": "launch-checklist",
+      "eyebrow": "09 · Innan lanseringen",
+      "title": "En praktisk lanserings checklista",
+      "listType": "checklist",
+      "items": [
+        "Konfigurera HTTPS ursprung och den allmänna frontend URL.",
+        "Test registrering, återställning av lösenord, intag och rapport release.",
+        "Bekräfta postleverans och skyddade åtkomstkoder.",
+        "Repetera backup restaurering i staging.",
+        "Granska rollbehörigheter med verkliga personalansvar.",
+        "Bekräfta testenheter och referensintervaller med labbledningen.",
+        "Granska lagring, samtycke och incident-respons förfaranden.",
+        "Tågpersonal med syntetiska register före produktionsanvändning."
+      ],
+      "callout": {
+        "tone": "info",
+        "text": "PulseLIMS etablerar inte i sig regleringscertifiering eller produktionsberedskap. Har kvalificerad efterlevnad och laboratorieintressenter validerar utplaceringsspecifika krav."
+      }
+    }
+  ],
+  "cta": {
+    "title": "Behöver du en utgångspunkt?",
+    "description": "Skapa en LabSpace och konfigurera den med ditt laboratorieteam.",
+    "button": "Skapa en LabSpace"
+  }
+}

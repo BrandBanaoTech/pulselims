@@ -155,7 +155,11 @@ export const authService = {
   verifySession: async (): Promise<AuthUser> => {
     const response = await api.get<AuthUser>("/users/me");
     return response.data;
-  }
+  },
+
+  logout: async (): Promise<void> => {
+    await api.post("/auth/logout");
+  },
 };
 
 // // src/features/auth/api/auth.service.ts

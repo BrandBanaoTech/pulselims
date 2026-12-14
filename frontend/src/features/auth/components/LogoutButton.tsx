@@ -2,19 +2,21 @@
 
 import { useAuthStore } from "@/store/useAuthStore";
 import { useState } from "react";
+import { authService } from "@/features/auth/api/auth.service";
+import { toast } from "@/lib/toast";
 
 export function LogoutButton() {
   const logout = useAuthStore((state) => state.logout);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setIsLoggingOut(true);
-    
-    // 1. Wipe the JWT and Active Lab ID from Zustand / localStorage
+    try {
+      await authService.logout();
+    } catch {
+      toast.error("Session revocation failed", "Your browser session will end, but other active sessions may remain valid.");
+    }
     logout();
-    
-    // 2. SECURITY CRITICAL: Hard redirect to wipe all React memory, 
-    // Apollo/SWR/React Query caches, and DOM history.
     window.location.href = "/login";
   };
 

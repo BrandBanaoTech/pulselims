@@ -1,278 +1,623 @@
-import uuid
+import logging
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-from passlib.context import CryptContext
+from typing import Optional
 
-# Adjust imports to match your project structure
+import anyio
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session, aliased
+from ..api.deps import require_lab_path_permission
 from ..core.database import get_db
-from ..api.deps import require_lab_permission
+from ..core.rate_limit import limiter
+from ..core.security import get_password_hash, verify_password
+from ..models.lab import Lab
+from ..models.labaccessaudit import LabAccessAuditLog
+from ..models.labmembership import LabMembership, MembershipStatus
+from ..models.user import User
 from ..schemas.auth import TokenPayload
 from ..schemas.membership import (
-    StaffAddInitiate, 
-    StaffAddVerify, 
-    StaffUpdate, 
+    LabAccessAuditResponse,
+    LabRole,
+    StaffInviteRequest,
+    StaffInviteResponse,
+    StaffInvitationAccept,
+    StaffInvitationAcceptResponse,
     StaffResponse,
-    MembershipStatus
+    StaffUpdate,
 )
-from ..models.user import User
-from ..models.lab import Lab
-from ..models.labmembership import LabMembership
+from ..services.email_service import send_lab_invitation_otp
 
-# Setup standard bcrypt for cryptographic OTP hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/labs/{lab_id}/staff")
+INVITATION_TTL_MINUTES = 15
+MAX_INVITATION_ATTEMPTS = 5
 
-# ==========================================
-# 1. INITIATE STAFF ADDITION (SEND OTP)
-# ==========================================
-@router.post("/initiate", status_code=status.HTTP_200_OK)
-def initiate_staff_addition(
-    lab_id: uuid.UUID,
-    staff_in: StaffAddInitiate,
-    db: Session = Depends(get_db),
-    # Layer 1: Only users with 'owner' permissions can invite staff
-    token_payload: TokenPayload = Depends(require_lab_permission("owner"))
-):
-    """
-    Step 1: Looks up the user, generates a secure OTP, hashes it, and saves a PENDING membership.
-    """
-    # Look up the target user by email or mobile
-    stmt = select(User)
-    if staff_in.email:
-        stmt = stmt.where(User.email == staff_in.email)
-    else:
-        stmt = stmt.where(User.mobile_number == staff_in.mobile_number)
-        
-    target_user = db.execute(stmt).scalars().first()
-    
-    if not target_user:
+
+def _actor_id(token_payload: TokenPayload) -> uuid.UUID:
+    try:
+        return uuid.UUID(token_payload.sub)
+    except ValueError as exc:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found. They must create an account before being added to a lab."
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token format.",
+        ) from exc
+
+
+def _actor_is_owner(lab: Lab, actor_id: uuid.UUID) -> bool:
+    return lab.owner_id == actor_id
+
+
+def _role_for(membership: LabMembership, lab: Lab) -> str:
+    if membership.user_id == lab.owner_id:
+        return LabRole.OWNER.value
+    known_roles = {role.value for role in LabRole if role != LabRole.OWNER}
+    return next(
+        (role for role in membership.permissions or [] if role in known_roles),
+        "restricted",
+    )
+
+
+def _staff_response(membership: LabMembership, user: User, lab: Lab) -> dict:
+    return {
+        "id": membership.id,
+        "user_id": user.id,
+        "email": user.email,
+        "full_name": user.full_name,
+        "role": _role_for(membership, lab),
+        "status": membership.status,
+        "created_at": membership.created_at,
+        "updated_at": membership.updated_at,
+    }
+
+
+def _record_access_event(
+    db: Session,
+    lab_id: uuid.UUID,
+    actor_user_id: Optional[uuid.UUID],
+    target_user_id: Optional[uuid.UUID],
+    action: str,
+    details: Optional[dict] = None,
+) -> None:
+    db.add(
+        LabAccessAuditLog(
+            lab_id=lab_id,
+            actor_user_id=actor_user_id,
+            target_user_id=target_user_id,
+            action=action,
+            details=details or {},
+        )
+    )
+
+
+def _active_membership_elsewhere(
+    db: Session,
+    user_id: uuid.UUID,
+    lab_id: uuid.UUID,
+) -> bool:
+    return (
+        db.execute(
+            select(LabMembership.id)
+            .join(Lab, Lab.id == LabMembership.lab_id)
+            .where(
+                LabMembership.user_id == user_id,
+                LabMembership.lab_id != lab_id,
+                LabMembership.status == MembershipStatus.ACTIVE,
+                Lab.is_active.is_(True),
+            )
+        ).scalar_one_or_none()
+        is not None
+    )
+
+
+def _expired(expires_at: Optional[datetime]) -> bool:
+    if expires_at is None:
+        return True
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    return expires_at <= datetime.now(timezone.utc)
+
+
+@router.post(
+    "/invite",
+    response_model=StaffInviteResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit("10/hour")
+def invite_staff_member(
+    request: Request,
+    lab_id: uuid.UUID,
+    invite: StaffInviteRequest,
+    db: Session = Depends(get_db),
+    token_payload: TokenPayload = Depends(require_lab_path_permission("manage_users")),
+):
+    if invite.role == LabRole.OWNER:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Laboratory ownership cannot be granted by invitation.",
         )
 
-    # Cryptographically secure 6-digit OTP generation
-    raw_otp = str(secrets.randbelow(900000) + 100000)
-    hashed_otp = pwd_context.hash(raw_otp)
-    expiration = datetime.now(timezone.utc) + timedelta(minutes=15)
+    actor_id = _actor_id(token_payload)
+    lab = db.get(Lab, lab_id)
+    if not lab or not lab.is_active:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Laboratory not found.")
 
-    # Check if a membership already exists
-    existing_stmt = select(LabMembership).where(
-        LabMembership.user_id == target_user.id,
-        LabMembership.lab_id == lab_id
-    )
-    membership = db.execute(existing_stmt).scalars().first()
+    actor_is_owner = _actor_is_owner(lab, actor_id)
+    if invite.role == LabRole.ADMIN and not actor_is_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the laboratory owner can invite an administrator.",
+        )
 
-    if membership:
-        if membership.status == MembershipStatus.ACTIVE:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="This user is already an active staff member of this laboratory."
+    email = str(invite.email).strip().lower()
+    if db.execute(
+        select(User.id).where(User.id == actor_id, func.lower(User.email) == email)
+    ).scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot invite yourself.",
+        )
+
+    user = db.execute(
+        select(User).where(func.lower(User.email) == email)
+    ).scalars().first()
+    account_setup_required = user is None
+    membership = None
+
+    if user:
+        membership = db.execute(
+            select(LabMembership).where(
+                LabMembership.user_id == user.id,
+                LabMembership.lab_id == lab_id,
             )
-        # If PENDING or SUSPENDED, update the OTP and expiration
-        membership.otp_hash = hashed_otp
-        membership.otp_expires_at = expiration
-        membership.permissions = staff_in.permissions
-        membership.status = MembershipStatus.PENDING
+        ).scalars().first()
+        is_pending_setup = (
+            membership is not None
+            and membership.status == MembershipStatus.PENDING
+            and membership.account_setup_required
+        )
+        if not user.is_active and not is_pending_setup:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This account is unavailable for invitations.",
+            )
+        if _active_membership_elsewhere(db, user.id, lab_id):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This account already has an active laboratory workspace.",
+            )
     else:
-        # Create a new PENDING membership
+        user = User(
+            email=email,
+            full_name="Invited team member",
+            hashed_password=get_password_hash(secrets.token_urlsafe(48)),
+            is_active=False,
+            is_verified=False,
+        )
+        db.add(user)
+        try:
+            db.flush()
+        except IntegrityError as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email is already being created.",
+            ) from exc
+
+    if membership and membership.status == MembershipStatus.ACTIVE:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This person is already an active team member.",
+        )
+    if membership and membership.status == MembershipStatus.SUSPENDED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This member is suspended. Reactivate their access from the team list.",
+        )
+
+    otp = f"{secrets.randbelow(1_000_000):06d}"
+    if membership is None:
         membership = LabMembership(
-            user_id=target_user.id,
+            user_id=user.id,
             lab_id=lab_id,
-            permissions=staff_in.permissions,
             status=MembershipStatus.PENDING,
-            otp_hash=hashed_otp,
-            otp_expires_at=expiration
+            permissions=[invite.role.value],
+            account_setup_required=account_setup_required,
         )
         db.add(membership)
-
-    try:
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to initiate staff addition."
-        )
-
-    # 🚀 IN PRODUCTION: Integrate AWS SNS, Twilio, or SendGrid here to dispatch `raw_otp`
-    # For now, we will print it to the server console so you can test it locally
-    print(f"--- OTP FOR {target_user.email}: {raw_otp} ---")
-
-    return {"message": "OTP successfully generated and sent.", "expires_in_minutes": 15}
-
-
-# ==========================================
-# 2. VERIFY OTP & GRANT ACCESS
-# ==========================================
-@router.post("/verify", response_model=StaffResponse, status_code=status.HTTP_200_OK)
-def verify_staff_addition(
-    lab_id: uuid.UUID,
-    verify_in: StaffAddVerify,
-    db: Session = Depends(get_db),
-    token_payload: TokenPayload = Depends(require_lab_permission("owner"))
-):
-    """
-    Step 2: Verifies the provided OTP against the hashed database value.
-    If successful, activates the staff member.
-    """
-    # Look up the target user
-    stmt = select(User)
-    if verify_in.email:
-        stmt = stmt.where(User.email == verify_in.email)
     else:
-        stmt = stmt.where(User.mobile_number == verify_in.mobile_number)
-        
-    target_user = db.execute(stmt).scalars().first()
-    
-    if not target_user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+        membership.permissions = [invite.role.value]
+        membership.account_setup_required = account_setup_required
 
-    # Find the PENDING membership
-    mem_stmt = select(LabMembership).where(
-        LabMembership.user_id == target_user.id,
-        LabMembership.lab_id == lab_id,
-        LabMembership.status == MembershipStatus.PENDING
+    membership.otp_hash = get_password_hash(otp)
+    membership.otp_expires_at = datetime.now(timezone.utc) + timedelta(
+        minutes=INVITATION_TTL_MINUTES
     )
-    membership = db.execute(mem_stmt).scalars().first()
-
-    if not membership or not membership.otp_hash:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, 
-            detail="No pending invitation found for this user."
-        )
-
-    # Verify Expiration
-    if membership.otp_expires_at and membership.otp_expires_at < datetime.now(timezone.utc):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, 
-            detail="OTP has expired. Please initiate a new request."
-        )
-
-    # Verify Cryptographic Hash
-    if not pwd_context.verify(verify_in.otp, membership.otp_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, 
-            detail="Invalid OTP."
-        )
-
-    # Activate User & Destroy OTP Evidence
-    membership.status = MembershipStatus.ACTIVE
-    membership.otp_hash = None
-    membership.otp_expires_at = None
+    membership.otp_attempts = 0
+    _record_access_event(
+        db,
+        lab_id,
+        actor_id,
+        user.id,
+        "invitation.sent",
+        {"role": invite.role.value},
+    )
 
     try:
         db.commit()
         db.refresh(membership)
-    except Exception:
+        anyio.from_thread.run(
+            send_lab_invitation_otp,
+            email,
+            otp,
+            lab.name,
+            str(lab_id),
+            INVITATION_TTL_MINUTES,
+        )
+    except RuntimeError as exc:
+        membership.otp_hash = None
+        membership.otp_expires_at = None
+        membership.otp_attempts = 0
+        _record_access_event(
+            db,
+            lab_id,
+            actor_id,
+            user.id,
+            "invitation.delivery_failed",
+            {"role": invite.role.value},
+        )
+        try:
+            db.commit()
+        except SQLAlchemyError:
+            db.rollback()
+            logger.exception("Could not invalidate an undelivered team invitation.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The invitation could not be delivered. You can retry from Team & Access.",
+        ) from exc
+    except SQLAlchemyError as exc:
         db.rollback()
+        logger.exception("Could not create a team invitation.")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to activate staff member."
+            detail="Could not create the team invitation.",
+        ) from exc
+
+    return StaffInviteResponse(
+        message="Invitation sent. Ask the recipient to check their email.",
+        expires_in_minutes=INVITATION_TTL_MINUTES,
+    )
+
+
+@router.post("/accept", response_model=StaffInvitationAcceptResponse)
+@limiter.limit("5/minute")
+def accept_staff_invitation(
+    request: Request,
+    lab_id: uuid.UUID,
+    invite: StaffInvitationAccept,
+    db: Session = Depends(get_db),
+):
+    email = str(invite.email).strip().lower()
+    membership_row = db.execute(
+        select(LabMembership, User, Lab)
+        .join(User, User.id == LabMembership.user_id)
+        .join(Lab, Lab.id == LabMembership.lab_id)
+        .where(
+            LabMembership.lab_id == lab_id,
+            func.lower(User.email) == email,
+            LabMembership.status == MembershipStatus.PENDING,
+            Lab.is_active.is_(True),
+        )
+    ).first()
+    if not membership_row:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This invitation is invalid or has expired.",
         )
 
-    return membership
+    membership, user, lab = membership_row
+    if not membership.otp_hash or membership.otp_attempts >= MAX_INVITATION_ATTEMPTS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This invitation is invalid or has expired. Ask the laboratory to resend it.",
+        )
+    if _expired(membership.otp_expires_at):
+        membership.otp_hash = None
+        membership.otp_expires_at = None
+        membership.otp_attempts = 0
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This invitation has expired. Ask the laboratory to resend it.",
+        )
+    if not verify_password(invite.otp, membership.otp_hash):
+        membership.otp_attempts += 1
+        if membership.otp_attempts >= MAX_INVITATION_ATTEMPTS:
+            membership.otp_hash = None
+            membership.otp_expires_at = None
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The invitation code is invalid or expired.",
+        )
+
+    if _active_membership_elsewhere(db, user.id, lab_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This account already has an active laboratory workspace.",
+        )
+
+    mobile_to_set = None
+    if membership.account_setup_required:
+        if not invite.full_name or not invite.password or not invite.mobile:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Name, mobile number, and a strong password are required to create your account.",
+            )
+        user.full_name = invite.full_name.strip()
+        user.hashed_password = get_password_hash(invite.password)
+        mobile_to_set = invite.mobile
+        user.is_verified = True
+        user.is_active = True
+        membership.account_setup_required = False
+    elif not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account is unavailable. Contact the laboratory administrator.",
+        )
+    elif not user.mobile:
+        if not invite.mobile:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="A mobile number is required to finish account setup.",
+            )
+        mobile_to_set = invite.mobile
+
+    if mobile_to_set:
+        duplicate_mobile = db.execute(
+            select(User.id).where(
+                User.mobile == mobile_to_set,
+                User.id != user.id,
+            )
+        ).scalar_one_or_none()
+        if duplicate_mobile:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This mobile number is already associated with another account.",
+            )
+        user.mobile = mobile_to_set
+
+    user.default_lab_id = lab_id
+    membership.status = MembershipStatus.ACTIVE
+    membership.otp_hash = None
+    membership.otp_expires_at = None
+    membership.otp_attempts = 0
+    _record_access_event(
+        db,
+        lab_id,
+        user.id,
+        user.id,
+        "invitation.accepted",
+        {"role": _role_for(membership, lab)},
+    )
+    try:
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Could not activate a team invitation.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not accept the invitation. Please try again.",
+        ) from exc
+
+    return StaffInvitationAcceptResponse(
+        message="Invitation accepted. You can now sign in.",
+    )
 
 
-# ==========================================
-# 3. GET ALL STAFF FOR A LAB
-# ==========================================
-@router.get("/", response_model=list[StaffResponse], status_code=status.HTTP_200_OK)
+@router.get("", response_model=list[StaffResponse])
 def get_lab_staff(
     lab_id: uuid.UUID,
     db: Session = Depends(get_db),
-    # Any active staff member can view their colleagues
-    token_payload: TokenPayload = Depends(require_lab_permission("read_lab_settings"))
+    token_payload: TokenPayload = Depends(require_lab_path_permission("manage_users")),
 ):
-    """
-    Retrieves all staff members and their statuses for a specific laboratory.
-    """
-    stmt = select(LabMembership).where(LabMembership.lab_id == lab_id)
-    staff_members = db.execute(stmt).scalars().all()
-    
-    return list(staff_members)
+    lab = db.get(Lab, lab_id)
+    if not lab or not lab.is_active:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Laboratory not found.")
+    rows = db.execute(
+        select(LabMembership, User)
+        .join(User, User.id == LabMembership.user_id)
+        .where(LabMembership.lab_id == lab_id)
+        .order_by(LabMembership.created_at.asc())
+    ).all()
+    return [_staff_response(membership, user, lab) for membership, user in rows]
 
 
-# ==========================================
-# 4. UPDATE STAFF PERMISSIONS / STATUS
-# ==========================================
-@router.patch("/{user_id}", response_model=StaffResponse, status_code=status.HTTP_200_OK)
-def update_staff_permissions(
+@router.get("/audit", response_model=list[LabAccessAuditResponse])
+def get_lab_access_audit(
+    lab_id: uuid.UUID,
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    token_payload: TokenPayload = Depends(require_lab_path_permission("manage_users")),
+):
+    actor = aliased(User)
+    target = aliased(User)
+    rows = db.execute(
+        select(
+            LabAccessAuditLog,
+            actor.full_name,
+            target.full_name,
+        )
+        .outerjoin(actor, actor.id == LabAccessAuditLog.actor_user_id)
+        .outerjoin(target, target.id == LabAccessAuditLog.target_user_id)
+        .where(LabAccessAuditLog.lab_id == lab_id)
+        .order_by(LabAccessAuditLog.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return [
+        {
+            "id": audit.id,
+            "action": audit.action,
+            "actor_name": actor_name,
+            "target_name": target_name,
+            "details": audit.details or {},
+            "created_at": audit.created_at,
+        }
+        for audit, actor_name, target_name in rows
+    ]
+
+
+@router.patch("/{user_id}", response_model=StaffResponse)
+def update_staff_member(
     lab_id: uuid.UUID,
     user_id: uuid.UUID,
     staff_update: StaffUpdate,
     db: Session = Depends(get_db),
-    token_payload: TokenPayload = Depends(require_lab_permission("owner"))
+    token_payload: TokenPayload = Depends(require_lab_path_permission("manage_users")),
 ):
-    """
-    Updates the permissions or the active/suspended status of an existing staff member.
-    """
-    # 🛡️ ANTI-LOCKOUT: Prevent the owner from accidentally demoting or suspending themselves
-    if str(user_id) == token_payload.sub:
-        if staff_update.permissions and "owner" not in staff_update.permissions:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot remove 'owner' status from yourself.")
-        if staff_update.status and staff_update.status != MembershipStatus.ACTIVE:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot suspend your own account.")
+    actor_id = _actor_id(token_payload)
+    lab = db.get(Lab, lab_id)
+    if not lab or not lab.is_active:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Laboratory not found.")
+    actor_is_owner = _actor_is_owner(lab, actor_id)
+    membership_row = db.execute(
+        select(LabMembership, User)
+        .join(User, User.id == LabMembership.user_id)
+        .where(LabMembership.lab_id == lab_id, LabMembership.user_id == user_id)
+    ).first()
+    if not membership_row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team member not found.")
 
-    stmt = select(LabMembership).where(
-        LabMembership.lab_id == lab_id,
-        LabMembership.user_id == user_id
-    )
-    membership = db.execute(stmt).scalars().first()
+    membership, user = membership_row
+    current_role = _role_for(membership, lab)
+    if user_id == actor_id or user_id == lab.owner_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot change your own access or the laboratory owner's access.",
+        )
+    if not actor_is_owner and current_role in {LabRole.ADMIN.value, LabRole.OWNER.value}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the laboratory owner can manage administrators.",
+        )
+    if staff_update.role == LabRole.OWNER:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Laboratory ownership cannot be granted through team roles.",
+        )
+    if staff_update.role == LabRole.ADMIN and not actor_is_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the laboratory owner can assign the administrator role.",
+        )
+    if staff_update.status == MembershipStatus.PENDING:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Pending access can only be granted by accepting an invitation.",
+        )
 
-    if not membership:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Staff member not found.")
-
-    if staff_update.permissions is not None:
-        membership.permissions = staff_update.permissions
+    previous_role = current_role
+    previous_status = membership.status.value
+    if staff_update.role is not None:
+        membership.permissions = [staff_update.role.value]
     if staff_update.status is not None:
         membership.status = staff_update.status
 
+    _record_access_event(
+        db,
+        lab_id,
+        actor_id,
+        user_id,
+        "membership.updated",
+        {
+            "from_role": previous_role,
+            "to_role": staff_update.role.value if staff_update.role else previous_role,
+            "from_status": previous_status,
+            "to_status": (
+                staff_update.status.value
+                if staff_update.status
+                else previous_status
+            ),
+        },
+    )
     try:
         db.commit()
         db.refresh(membership)
-    except Exception:
+    except SQLAlchemyError as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to update staff.")
+        logger.exception("Could not update team member access.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not update team member access.",
+        ) from exc
+    return _staff_response(membership, user, lab)
 
-    return membership
 
-
-# ==========================================
-# 5. REMOVE STAFF FROM LAB
-# ==========================================
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_staff_member(
     lab_id: uuid.UUID,
     user_id: uuid.UUID,
     db: Session = Depends(get_db),
-    token_payload: TokenPayload = Depends(require_lab_permission("owner"))
+    token_payload: TokenPayload = Depends(require_lab_path_permission("manage_users")),
 ):
-    """
-    Revokes a user's access to the laboratory entirely.
-    """
-    if str(user_id) == token_payload.sub:
+    actor_id = _actor_id(token_payload)
+    lab = db.get(Lab, lab_id)
+    if not lab or not lab.is_active:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Laboratory not found.")
+    actor_is_owner = _actor_is_owner(lab, actor_id)
+    membership_row = db.execute(
+        select(LabMembership, User)
+        .join(User, User.id == LabMembership.user_id)
+        .where(LabMembership.lab_id == lab_id, LabMembership.user_id == user_id)
+    ).first()
+    if not membership_row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team member not found.")
+
+    membership, user = membership_row
+    role = _role_for(membership, lab)
+    if user_id == actor_id or user_id == lab.owner_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="You cannot remove yourself from your own laboratory. Transfer ownership first."
+            detail="You cannot remove your own access or the laboratory owner.",
+        )
+    if not actor_is_owner and role in {LabRole.ADMIN.value, LabRole.OWNER.value}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the laboratory owner can remove administrators.",
         )
 
-    stmt = select(LabMembership).where(
-        LabMembership.lab_id == lab_id,
-        LabMembership.user_id == user_id
+    _record_access_event(
+        db,
+        lab_id,
+        actor_id,
+        user_id,
+        "membership.removed",
+        {"role": role, "status": membership.status.value},
     )
-    membership = db.execute(stmt).scalars().first()
-
-    if not membership:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Staff member not found.")
-
+    if user.default_lab_id == lab_id:
+        another_lab_id = db.execute(
+            select(LabMembership.lab_id)
+            .join(Lab, Lab.id == LabMembership.lab_id)
+            .where(
+                LabMembership.user_id == user_id,
+                LabMembership.lab_id != lab_id,
+                LabMembership.status == MembershipStatus.ACTIVE,
+                Lab.is_active.is_(True),
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+        user.default_lab_id = another_lab_id
+    db.delete(membership)
     try:
-        db.delete(membership)
         db.commit()
-    except Exception:
+    except SQLAlchemyError as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to remove staff.")
+        logger.exception("Could not remove team member access.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not remove team member access.",
+        ) from exc

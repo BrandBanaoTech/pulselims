@@ -1,0 +1,50 @@
+{
+  "direction": "ltr",
+  "buttonLabel": "¿Necesita ayuda?",
+  "agentName": "Agente de flujo de trabajo del laboratorio",
+  "status": "Listo",
+  "subtitle": "Orientación local para operaciones de laboratorio",
+  "languageLabel": "Idioma",
+  "translationDraftLabel": "Borrador",
+  "closeLabel": "Cerrar",
+  "languageLoadError": "No se pudo cargar este idioma. Inténtelo de nuevo o elija inglés.",
+  "privacyNotice": "Sin datos de pacientes. Solo orientación sobre el flujo de trabajo.",
+  "welcome": "Pregunte sobre un flujo de trabajo de laboratorio. Esta guía no accede a registros ni realiza cambios.",
+  "suggestedQuestionsLabel": "Preguntas sugeridas",
+  "inputLabel": "Pregunte al Agente de flujo de trabajo del laboratorio",
+  "placeholder": "Escriba una pregunta sobre el flujo de trabajo del laboratorio...",
+  "sendLabel": "Enviar",
+  "footerNote": "No es un modelo generativo ni una herramienta de decisión clínica.",
+  "questions": {
+    "intake": "¿Cómo registro y sigo una muestra?",
+    "report": "¿Qué debo verificar antes de liberar un informe?",
+    "analytics": "¿Dónde puedo ver el rendimiento del laboratorio?",
+    "billing": "¿Cómo registro un pago?",
+    "settings": "¿Cómo actualizo la configuración del laboratorio?"
+  },
+  "replies": {
+    "clinical": "No puedo interpretar resultados clínicos, diagnosticar ni recomendar tratamientos. Solicite a un profesional clínico autorizado o patólogo que revise los resultados validados en el contexto adecuado del paciente. Esta guía no accede a registros de pacientes.",
+    "fallback": "Puedo orientarle sobre la recepción de muestras, el flujo de informes, los análisis del laboratorio, la facturación y la configuración. No accedo a registros de pacientes ni realizo cambios. Elija una pregunta sugerida o pregunte sobre un flujo de trabajo.",
+    "intake": "Use Entradas de pacientes para registrar las pruebas solicitadas, anotar la recogida y el estado de la muestra y luego seguirla durante el flujo de trabajo del laboratorio. Verifique los identificadores con los documentos fuente de su LIMS; no introduzca datos de pacientes aquí.",
+    "report": "Antes de liberar un informe, siga el proceso aprobado de verificación y control de calidad de su laboratorio y confirme el registro con datos fuente validados. Esta guía no puede ver ni evaluar resultados. Para un informe ya liberado, use el flujo autorizado y auditado de corrección o modificación, en lugar de sobrescribir el registro.",
+    "analytics": "Análisis de laboratorio muestra la carga de trabajo agregada, la entrega de informes, las recogidas y los resúmenes de tiempos de respuesta. Use los controles de periodo para comparar la actividad y, después, descargue un CSV o imprima el resumen. Esta guía no lee registros individuales de pacientes.",
+    "billing": "Abra Facturación para revisar la actividad financiera y los saldos. Registre un pago solo después de confirmar el importe y la referencia del pago, y siga la política de su laboratorio para reembolsos o correcciones.",
+    "settings": "Use Configuración para administrar el perfil del laboratorio, el catálogo de pruebas y las opciones del espacio de trabajo disponibles para su rol. Confirme los cambios del catálogo con el revisor autorizado del laboratorio antes de utilizarlos en trabajos reales."
+  },
+  "actions": {
+    "intake": "Abrir Entradas de pacientes",
+    "report": "Abrir Historial",
+    "analytics": "Abrir Análisis de laboratorio",
+    "billing": "Abrir Facturación",
+    "settings": "Abrir Configuración"
+  },
+  "keywords": {
+    "clinical": ["interpretar", "diagnos", "síntoma", "tratar", "medicina", "resultado del paciente", "resultado de prueba", "valor de laboratorio", "¿es normal?", "qué significa", "resultado alto", "resultado bajo", "resultado anormal", "resultado crítico"],
+    "intake": ["recepción", "registrar", "muestra", "espécimen", "recogida", "recoger"],
+    "report": ["informe", "verificar", "liberar", "modificar", "editar", "control de calidad", "qc"],
+    "analytics": ["análisis", "panel", "rendimiento", "tiempo de respuesta", "tat", "carga de trabajo", "métricas"],
+    "billing": ["facturación", "pago", "factura", "saldo", "pendiente", "recaudación"],
+    "settings": ["configuración", "configurar", "catálogo", "prueba", "equipo", "personal", "perfil"],
+    "fallback": []
+  }
+}

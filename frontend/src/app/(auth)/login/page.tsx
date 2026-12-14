@@ -39,7 +39,7 @@ export default function LoginPage() {
 
         {/* Footer Links with Micro-interaction */}
         <div className="mt-8 text-sm text-slate-500 font-medium text-center flex items-center justify-center gap-1.5">
-          <span>Don't have a workspace yet?</span>
+          <span>New to PulseLIMS?</span>
           <Link 
             href="/register" 
             className="group font-bold text-teal-600 hover:text-teal-700 transition-colors flex items-center gap-1"
