@@ -1,5 +1,6 @@
 import json
 import logging
+import sqlite3
 import uuid
 import uvicorn
 from fastapi import FastAPI, Request, status
@@ -66,6 +67,16 @@ async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError):
         "method": request.method,
         "error_type": type(exc).__name__,
     }
+    original_error = getattr(exc, "orig", None)
+    if isinstance(original_error, sqlite3.Error):
+        event["database_error"] = str(original_error)[:500]
+        error_code = getattr(original_error, "sqlite_errorcode", None)
+        error_name = getattr(original_error, "sqlite_errorname", None)
+        if error_code is not None:
+            event["sqlite_errorcode"] = error_code
+        if error_name is not None:
+            event["sqlite_errorname"] = error_name
+
     logger.error(json.dumps(event, separators=(",", ":")), extra=event)
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

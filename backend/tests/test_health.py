@@ -1,9 +1,10 @@
 import json
+import sqlite3
 import unittest
 
 from fastapi import Request
 from fastapi.testclient import TestClient
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from app.core.database import get_db
 from app.main import app
@@ -55,6 +56,37 @@ class HealthCheckTests(unittest.TestCase):
         self.assertEqual(response.json()["detail"], "Database is unavailable.")
         self.assertNotIn("sensitive database details", response.text)
         self.assertTrue(response.headers["X-Request-ID"])
+
+    def test_database_errors_log_sqlite_diagnostic_without_query_or_parameters(self):
+        async def raise_database_error(_request: Request):
+            raise OperationalError(
+                "SELECT * FROM users WHERE email = ?",
+                {"email": "private@example.com"},
+                sqlite3.OperationalError("no such column: users.google_sub"),
+            )
+
+        app.add_api_route(
+            "/_test/database-error", raise_database_error, methods=["GET"]
+        )
+        try:
+            with self.assertLogs("app.main", level="ERROR") as captured_logs:
+                response = TestClient(app, raise_server_exceptions=False).get(
+                    "/_test/database-error"
+                )
+        finally:
+            app.router.routes = [
+                route
+                for route in app.router.routes
+                if getattr(route, "path", None) != "/_test/database-error"
+            ]
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(
+            captured_logs.records[0].database_error,
+            "no such column: users.google_sub",
+        )
+        self.assertNotIn("private@example.com", captured_logs.output[0])
+        self.assertNotIn("SELECT * FROM users", captured_logs.output[0])
 
     def test_unhandled_errors_return_a_safe_correlated_response(self):
         async def raise_error(_request: Request):
