@@ -73,7 +73,7 @@ Set `NEXT_PUBLIC_CONTACT_EMAIL` in the frontend environment to the approved publ
 
 ## Operational checks
 
-The API exposes `/health` as a database-independent liveness check and `/health/ready` as a readiness check that executes `SELECT 1`; readiness returns HTTP 503 when the database is unavailable. API responses include an `X-Request-ID`. Unexpected server errors are logged as JSON events containing that ID, the route template, method, and exception type; request bodies, query strings, and exception messages are not included.
+The API exposes `/health` as a database-independent liveness check and `/health/ready` as a readiness check that executes `SELECT 1`; readiness returns HTTP 503 when the database is unavailable. API responses include an `X-Request-ID`. Unexpected server errors are logged as JSON events containing that ID, the route template, method, and exception type. SQLite database errors also include the SQLite driver message and error code/name when available; SQL statements and bound parameters are not logged.
 
 Run backend API and isolated SQLite backup/restore tests from `backend`:
 
