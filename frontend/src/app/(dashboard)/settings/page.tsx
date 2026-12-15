@@ -30,9 +30,9 @@ const NAVIGATION_TABS = [
 export default function SettingsPage() {
   const router = useRouter();
   const { activeLab, user, hasPermission } = useAuthStore();
-  const canManageTeam = hasPermission("manage_users");
-  const canManageDoctors = hasPermission("manage_doctors");
   const isOwner = user?.role.toLowerCase() === "owner";
+  const canManageTeam = isOwner || hasPermission("manage_users");
+  const canManageDoctors = isOwner || hasPermission("manage_doctors");
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   
   const [labResult, setLabResult] = useState<{
@@ -142,7 +142,7 @@ export default function SettingsPage() {
 
       {/* 2. MINIMALIST TAB NAVIGATION (Vercel Style) */}
       <div className="sticky top-0 z-30 pt-2 pb-4 bg-[#F8FAFC]/90 backdrop-blur-xl border-b border-slate-200/80 mb-6">
-        <nav className="flex items-center gap-6 overflow-x-auto no-scrollbar">
+        <nav className="grid grid-cols-2 gap-x-4 sm:flex sm:flex-wrap sm:items-center sm:gap-x-6">
           {NAVIGATION_TABS.filter((tab) => (
             (tab.id !== "team" || canManageTeam)
             && (tab.id !== "doctors" || canManageDoctors)

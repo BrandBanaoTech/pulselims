@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, UUID4
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, UUID4, field_validator
 
 
 class DoctorCreate(BaseModel):
@@ -10,6 +10,14 @@ class DoctorCreate(BaseModel):
     phone: Optional[str] = Field(None, min_length=7, max_length=20)
     registration_number: Optional[str] = Field(None, max_length=100)
     clinic_name: Optional[str] = Field(None, max_length=180)
+
+    @field_validator("phone", "registration_number", "clinic_name", mode="before")
+    @classmethod
+    def normalize_optional_fields(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
 
 
 class DoctorUpdate(BaseModel):

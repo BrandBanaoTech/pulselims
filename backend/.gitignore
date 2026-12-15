@@ -43,6 +43,7 @@ wheels/
 *.sqlite3-shm
 *.sqlite3-wal
 database.db
+alembic/versions/*.py
 
 
 # ==========================================

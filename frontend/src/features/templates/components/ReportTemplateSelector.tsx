@@ -122,7 +122,7 @@ export function ReportTemplates({ labData }: ReportTemplatesProps) {
     setSaveError(null);
     setSaveSuccess(false);
     try {
-      const updatedLab = await labService.updateLab(labData.name, {
+      const updatedLab = await labService.updateLab(labData.id, {
         report_template_settings: settings,
       });
       const saved = normalizeReportTemplateSettings(updatedLab.report_template_settings);
