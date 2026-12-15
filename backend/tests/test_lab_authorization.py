@@ -342,6 +342,68 @@ class LabAuthorizationTests(unittest.TestCase):
         self.db.refresh(self.owner)
         self.assertTrue(verify_password("NewStrongPassword2!", self.owner.hashed_password))
         self.assertEqual(self.owner.token_version, initial_token_version + 1)
+        replayed = client.post(
+            "/auth/password-reset/confirm",
+            json=reset,
+        )
+        self.assertEqual(replayed.status_code, 400, replayed.text)
+
+    def test_login_otp_is_one_time_and_uses_sign_in_email(self):
+        self.owner.mobile = "+15555550399"
+        self.owner.hashed_password = get_password_hash("OldStrongPassword1!")
+        self.db.commit()
+        client = self.create_api_client(auth_router)
+
+        with patch("app.routers.auth.send_login_otp", new_callable=AsyncMock) as send_otp:
+            requested = client.post(
+                "/auth/request-login-otp",
+                json={
+                    "mobile": self.owner.mobile,
+                    "password": "OldStrongPassword1!",
+                },
+            )
+            self.assertEqual(requested.status_code, 200, requested.text)
+            send_otp.assert_awaited_once()
+            otp = send_otp.await_args.args[1]
+            verification = {
+                "mobile": self.owner.mobile,
+                "mobile_otp": otp,
+                "mobile_verification_token": requested.json()["mobile_verification_token"],
+            }
+            authenticated = client.post("/auth/login", json=verification)
+            replayed = client.post("/auth/login", json=verification)
+
+        self.assertEqual(authenticated.status_code, 200, authenticated.text)
+        self.assertEqual(replayed.status_code, 401, replayed.text)
+
+    def test_password_change_invalidates_an_outstanding_login_otp(self):
+        self.owner.mobile = "+15555550401"
+        self.owner.hashed_password = get_password_hash("OldStrongPassword1!")
+        self.db.commit()
+        client = self.create_api_client(auth_router)
+
+        with patch("app.routers.auth.send_login_otp", new_callable=AsyncMock) as send_otp:
+            requested = client.post(
+                "/auth/request-login-otp",
+                json={
+                    "mobile": self.owner.mobile,
+                    "password": "OldStrongPassword1!",
+                },
+            )
+            self.assertEqual(requested.status_code, 200, requested.text)
+            otp = send_otp.await_args.args[1]
+
+        self.owner.hashed_password = get_password_hash("NewStrongPassword2!")
+        self.db.commit()
+        rejected = client.post(
+            "/auth/login",
+            json={
+                "mobile": self.owner.mobile,
+                "mobile_otp": otp,
+                "mobile_verification_token": requested.json()["mobile_verification_token"],
+            },
+        )
+        self.assertEqual(rejected.status_code, 401, rejected.text)
 
     def test_patient_intake_creation_records_patient_tests_and_unpaid_balance(self):
         existing_intake, _ = self.create_approved_report(None, "ACC-INTAKE-CREATION-TEST")

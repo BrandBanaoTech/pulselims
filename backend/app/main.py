@@ -1,12 +1,13 @@
 import json
 import logging
+import re
 import sqlite3
 import uuid
 import uvicorn
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from .core.rate_limit import limiter
@@ -89,6 +90,15 @@ async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError):
             event["sqlite_errorcode"] = error_code
         if error_name is not None:
             event["sqlite_errorname"] = error_name
+    elif original_error is not None and isinstance(exc, OperationalError):
+        message = str(original_error)[:500]
+        message = re.sub(
+            r"(?i)(postgres(?:ql)?://[^:\s/@]+:)[^@\s/]+@",
+            r"\1[REDACTED]@",
+            message,
+        )
+        if message:
+            event["database_error"] = message
 
     logger.error(json.dumps(event, separators=(",", ":")), extra=event)
     return JSONResponse(

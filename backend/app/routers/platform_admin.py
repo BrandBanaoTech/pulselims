@@ -46,7 +46,7 @@ from ..schemas.testdictionary import (
 )
 from ..services.email_service import send_admin_login_otp
 from ..services.master_catalog import set_master_test_parameters
-from ..services.otp_service import generate_stateless_otp, verify_stateless_otp
+from ..services.otp_service import create_otp_challenge, verify_otp_challenge
 
 router = APIRouter(prefix="/platform-admin", tags=["Platform Billing Admin"])
 LOGIN_PURPOSE = "platform_billing_admin_login"
@@ -62,7 +62,7 @@ class AdminLoginStart(BaseModel):
 class AdminLoginVerify(BaseModel):
     email: EmailStr
     otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
-    verification_token: str = Field(min_length=1, max_length=4096)
+    verification_token: str = Field(min_length=1, max_length=256)
 
 
 class AdminStatusUpdate(BaseModel):
@@ -178,7 +178,8 @@ def start_login(
     if not eligible or not password_valid or not user:
         raise HTTPException(status_code=401, detail="Invalid administrator credentials.")
 
-    otp, verification_token = generate_stateless_otp(
+    otp, verification_token = create_otp_challenge(
+        db,
         _login_target(email, user.hashed_password),
         purpose=LOGIN_PURPOSE,
         expires_in_minutes=LOGIN_EXPIRES_MINUTES,
@@ -206,7 +207,8 @@ def verify_login(
         not user
         or not user.is_platform_admin
         or not user.is_active
-        or not verify_stateless_otp(
+        or not verify_otp_challenge(
+            db,
             _login_target(email, user.hashed_password),
             payload.otp,
             payload.verification_token,

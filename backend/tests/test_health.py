@@ -167,6 +167,40 @@ class HealthCheckTests(unittest.TestCase):
         self.assertNotIn("SELECT patient_name", captured_logs.output[0])
         self.assertNotIn("does not exist", captured_logs.output[0])
 
+    def test_operational_errors_log_redacted_driver_message_without_query_or_parameters(self):
+        async def raise_database_error(_request: Request):
+            raise OperationalError(
+                "SELECT * FROM users WHERE email = %(email)s",
+                {"email": "private@example.com"},
+                Exception(
+                    "connection failed for "
+                    "postgresql://postgres:secret-password@db.example.com:5432/postgres"
+                ),
+            )
+
+        app.add_api_route(
+            "/_test/postgresql-operational-error",
+            raise_database_error,
+            methods=["GET"],
+        )
+        try:
+            with self.assertLogs("app.main", level="ERROR") as captured_logs:
+                response = TestClient(app, raise_server_exceptions=False).get(
+                    "/_test/postgresql-operational-error"
+                )
+        finally:
+            app.router.routes = [
+                route
+                for route in app.router.routes
+                if getattr(route, "path", None) != "/_test/postgresql-operational-error"
+            ]
+
+        self.assertEqual(response.status_code, 500)
+        self.assertIn("[REDACTED]", captured_logs.records[0].database_error)
+        self.assertNotIn("secret-password", captured_logs.output[0])
+        self.assertNotIn("private@example.com", captured_logs.output[0])
+        self.assertNotIn("SELECT * FROM users", captured_logs.output[0])
+
     def test_unhandled_errors_return_a_safe_correlated_response(self):
         async def raise_error(_request: Request):
             raise RuntimeError("sensitive request details")

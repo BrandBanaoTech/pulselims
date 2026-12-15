@@ -10,6 +10,7 @@ from alembic import context
 from app.core.database import Base
 from app.core.config import settings
 from app.models.user import User
+from app.models.authchallenge import AuthOTPChallenge
 from app.models.lab import Lab, LabTest
 from app.models.intake import Intake
 from app.models.labmembership import LabMembership
