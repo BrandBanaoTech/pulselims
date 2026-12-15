@@ -995,6 +995,35 @@ class LabAuthorizationTests(unittest.TestCase):
         self.assertEqual(listed.json(), [])
         self.assertEqual(edited.status_code, 404)
 
+    def test_create_doctor_accepts_blank_optional_fields(self):
+        self.db.query(LabMembership).filter(
+            LabMembership.user_id == self.owner.id,
+            LabMembership.lab_id == self.lab.id,
+        ).update({"permissions": ["manage_doctors"]})
+        self.db.commit()
+        client = self.create_api_client(doctors_router)
+        headers = {
+            "Authorization": f"Bearer {self.access_token(self.owner)}",
+            "X-Lab-ID": str(self.lab.id),
+        }
+
+        created = client.post(
+            "/doctors",
+            headers=headers,
+            json={
+                "name": "Dr. Example",
+                "email": "doctor@example.com",
+                "phone": "",
+                "registration_number": " ",
+                "clinic_name": "",
+            },
+        )
+
+        self.assertEqual(created.status_code, 201, created.text)
+        self.assertIsNone(created.json()["phone"])
+        self.assertIsNone(created.json()["registration_number"])
+        self.assertIsNone(created.json()["clinic_name"])
+
     def test_report_share_requires_released_report_and_recorded_consent(self):
         self.db.query(LabMembership).filter(
             LabMembership.user_id == self.owner.id,

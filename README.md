@@ -98,3 +98,5 @@ Apply database changes before deploying the backend:
 cd backend
 alembic upgrade head
 ```
+
+Commit and push each Alembic revision with the application change that needs it. Run `alembic upgrade head` from the committed release artifact as the deployment's pre-deploy/release command, with `DATABASE_URL` pointing to the target database; do not apply uncommitted local revisions to production or use `alembic stamp head` to skip unapplied changes. Back up production first and test the upgrade against a staging copy. Keep migrations backward-compatible with the currently running app when possible; split breaking schema changes into expand-and-contract releases. CI smoke-tests the complete migration chain on SQLite, but staging on the production database engine is still required.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { isAxiosError } from "axios";
 import { HeartPulse, Stethoscope } from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
@@ -57,8 +58,12 @@ export function DoctorsPanel() {
       setForm(emptyForm);
       toast.success("Doctor added", "The referring doctor is now available for new intakes.");
       await loadDoctors();
-    } catch {
-      toast.error("Unable to add doctor", "Check the details and try again.");
+    } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 409) {
+        toast.error("Doctor already exists", "A doctor with this email is already in your laboratory directory.");
+      } else {
+        toast.error("Unable to add doctor", "Check the details and try again.");
+      }
     } finally {
       setIsSaving(false);
     }

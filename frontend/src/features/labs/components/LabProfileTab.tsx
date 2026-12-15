@@ -141,7 +141,7 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
     };
 
     try {
-      const updatedLab = await labService.updateLab(labData.name, sanitizedPayload);
+      const updatedLab = await labService.updateLab(labData.id, sanitizedPayload);
       
       const returnedPhone = splitInternationalPhoneNumber(updatedLab.contact_phone || "");
       setSelectedPhoneCountry(returnedPhone.country);
