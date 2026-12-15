@@ -4,10 +4,11 @@ import unittest
 
 from fastapi import Request
 from fastapi.testclient import TestClient
-from sqlalchemy.exc import OperationalError, SQLAlchemyError
+from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
 
 from app.core.database import get_db
 from app.main import app
+from app.routers.health import ALEMBIC_HEAD_REVISION
 
 
 class HealthCheckTests(unittest.TestCase):
@@ -27,9 +28,20 @@ class HealthCheckTests(unittest.TestCase):
         self.assertTrue(response.headers["X-Request-ID"])
 
     def test_readiness_confirms_database_connectivity(self):
+        class RevisionResult:
+            def scalars(self):
+                return self
+
+            def all(self):
+                return [ALEMBIC_HEAD_REVISION]
+
         class AvailableDatabase:
             def execute(self, statement):
-                if str(statement) != "SELECT 1":
+                if str(statement) == "SELECT 1":
+                    return None
+                if str(statement) == "SELECT version_num FROM alembic_version":
+                    return RevisionResult()
+                else:
                     raise AssertionError("Readiness must use the minimal health query.")
 
         def available_database():
@@ -53,8 +65,32 @@ class HealthCheckTests(unittest.TestCase):
         response = TestClient(app).get("/health/ready")
 
         self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()["detail"], "Database is unavailable.")
+        self.assertEqual(response.json()["detail"], "Database schema is unavailable.")
         self.assertNotIn("sensitive database details", response.text)
+        self.assertTrue(response.headers["X-Request-ID"])
+
+    def test_readiness_rejects_an_uninitialized_schema(self):
+        class UninitializedDatabase:
+            def execute(self, statement):
+                if str(statement) == "SELECT 1":
+                    return None
+                class EmptyResult:
+                    def scalars(self):
+                        return self
+
+                    def all(self):
+                        return []
+
+                return EmptyResult()
+
+        def uninitialized_database():
+            yield UninitializedDatabase()
+
+        app.dependency_overrides[get_db] = uninitialized_database
+        response = TestClient(app).get("/health/ready")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"], "Database schema is not up to date.")
         self.assertTrue(response.headers["X-Request-ID"])
 
     def test_database_errors_log_sqlite_diagnostic_without_query_or_parameters(self):
@@ -87,6 +123,49 @@ class HealthCheckTests(unittest.TestCase):
         )
         self.assertNotIn("private@example.com", captured_logs.output[0])
         self.assertNotIn("SELECT * FROM users", captured_logs.output[0])
+
+    def test_database_errors_log_postgresql_diagnostics_without_query_or_parameters(self):
+        class PostgreSQLDiagnostic:
+            sqlstate = "42703"
+            schema_name = "public"
+            table_name = "intakes"
+            column_name = "sample_received_at"
+            constraint_name = None
+
+        class PostgreSQLError(Exception):
+            pgcode = "42703"
+            diag = PostgreSQLDiagnostic()
+
+        async def raise_database_error(_request: Request):
+            raise ProgrammingError(
+                "SELECT patient_name FROM intakes WHERE patient_phone = %(phone)s",
+                {"phone": "private-patient-phone"},
+                PostgreSQLError("column intakes.sample_received_at does not exist"),
+            )
+
+        app.add_api_route(
+            "/_test/postgresql-database-error", raise_database_error, methods=["GET"]
+        )
+        try:
+            with self.assertLogs("app.main", level="ERROR") as captured_logs:
+                response = TestClient(app, raise_server_exceptions=False).get(
+                    "/_test/postgresql-database-error"
+                )
+        finally:
+            app.router.routes = [
+                route
+                for route in app.router.routes
+                if getattr(route, "path", None) != "/_test/postgresql-database-error"
+            ]
+
+        self.assertEqual(response.status_code, 500)
+        record = captured_logs.records[0]
+        self.assertEqual(record.database_sqlstate, "42703")
+        self.assertEqual(record.database_table_name, "intakes")
+        self.assertEqual(record.database_column_name, "sample_received_at")
+        self.assertNotIn("private-patient-phone", captured_logs.output[0])
+        self.assertNotIn("SELECT patient_name", captured_logs.output[0])
+        self.assertNotIn("does not exist", captured_logs.output[0])
 
     def test_unhandled_errors_return_a_safe_correlated_response(self):
         async def raise_error(_request: Request):

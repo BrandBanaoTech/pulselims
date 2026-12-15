@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useRef, useSyncExternalStore } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore, useCallback } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import {
   Settings,
   X,
@@ -19,6 +20,12 @@ import {
 import { useAuthStore } from "@/store/useAuthStore";
 import { authService } from "@/features/auth/api/auth.service";
 import { toast } from "@/lib/toast";
+import type { LabAssistantLocaleId } from "./assistant-locales";
+import type { LabAssistantCopy } from "./assistant-types";
+
+const LabAssistantPanel = dynamic(() => import("./LabAssistantPanel"), {
+  ssr: false,
+});
 
 const SIDEBAR_PREFERENCE_KEY = "lims_sidebar_collapsed";
 const subscribeToSidebarPreference = (onChange: () => void) => {
@@ -40,6 +47,8 @@ type NavigationItem = {
   exact?: boolean;
   prefetch?: boolean;
 };
+
+type AssistantLauncherCopy = Pick<LabAssistantCopy, "buttonLabel" | "agentName">;
 
 const MAIN_NAV: NavigationItem[] = [
   {
@@ -90,17 +99,31 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     getSidebarPreference,
     getServerSidebarPreference,
   );
+  const [isAssistantOpen, setIsAssistantOpen] = useState(false);
+  const [assistantLocale, setAssistantLocale] = useState<LabAssistantLocaleId>("en");
+  const [assistantLauncherCopy, setAssistantLauncherCopy] = useState<AssistantLauncherCopy>({
+    buttonLabel: "Need Help?",
+    agentName: "Lab Workflow Agent",
+  });
+  const assistantTriggerRef = useRef<HTMLButtonElement | null>(null);
   const mobileMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const mobileNavigationRef = useRef<HTMLElement | null>(null);
+  const handleAssistantLocaleChange = useCallback(
+    (locale: LabAssistantLocaleId, copy: AssistantLauncherCopy) => {
+      setAssistantLocale(locale);
+      setAssistantLauncherCopy(copy);
+    },
+    [],
+  );
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
-    if (isMobileSidebarOpen) document.body.style.overflow = "hidden";
+    if (isMobileSidebarOpen || isAssistantOpen) document.body.style.overflow = "hidden";
     else document.body.style.overflow = previousOverflow;
     return () => {
       document.body.style.overflow = previousOverflow;
     };
-  }, [isMobileSidebarOpen]);
+  }, [isAssistantOpen, isMobileSidebarOpen]);
 
   useEffect(() => {
     if (!isMobileSidebarOpen) return;
@@ -140,6 +163,19 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     window.dispatchEvent(new Event("lims-sidebar-preference-change"));
   };
 
+  const openAssistant = (trigger: HTMLButtonElement | null) => {
+    assistantTriggerRef.current = trigger;
+    setIsMobileSidebarOpen(false);
+    setIsAssistantOpen(true);
+  };
+
+  const closeAssistant = () => {
+    setIsAssistantOpen(false);
+    window.requestAnimationFrame(() => {
+      if (assistantTriggerRef.current?.isConnected) assistantTriggerRef.current.focus();
+    });
+  };
+
   const handleLogout = async () => {
     try {
       await authService.logout();
@@ -165,6 +201,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           prefetch={item.prefetch}
           onNavigate={() => {
             setIsMobileSidebarOpen(false);
+            setIsAssistantOpen(false);
           }}
           aria-label={item.name}
           aria-current={isActive ? "page" : undefined}
@@ -399,6 +436,31 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </main>
 
       </div>
+      <button
+        ref={assistantTriggerRef}
+        type="button"
+        onClick={(event) => openAssistant(event.currentTarget)}
+        aria-label={assistantLauncherCopy.buttonLabel}
+        aria-expanded={isAssistantOpen}
+        aria-controls="lab-ai-guide-panel"
+        aria-hidden={isAssistantOpen}
+        tabIndex={isAssistantOpen ? -1 : 0}
+        title={assistantLauncherCopy.buttonLabel}
+        className="fixed bottom-4 right-4 z-40 inline-flex min-h-11 max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-teal-200 bg-white/95 px-4 py-2.5 text-sm font-bold text-teal-950 shadow-lg shadow-slate-900/10 backdrop-blur transition hover:-translate-y-0.5 hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 print:hidden"
+      >
+        <span className="max-w-[40vw] truncate">{assistantLauncherCopy.buttonLabel}</span>
+        <span aria-hidden="true" className="h-1 w-1 shrink-0 rounded-full bg-teal-500" />
+        <span className="hidden max-w-28 truncate text-xs font-medium text-teal-800 lg:inline">
+          {assistantLauncherCopy.agentName}
+        </span>
+      </button>
+      {isAssistantOpen && (
+        <LabAssistantPanel
+          onClose={closeAssistant}
+          initialLocale={assistantLocale}
+          onLocaleChange={handleAssistantLocaleChange}
+        />
+      )}
     </div>
   );
 }

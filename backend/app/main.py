@@ -68,6 +68,19 @@ async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError):
         "error_type": type(exc).__name__,
     }
     original_error = getattr(exc, "orig", None)
+    diagnostic = getattr(original_error, "diag", None)
+    sqlstate = (
+        getattr(original_error, "pgcode", None)
+        or getattr(original_error, "sqlstate", None)
+        or getattr(diagnostic, "sqlstate", None)
+    )
+    if sqlstate:
+        event["database_sqlstate"] = sqlstate
+    for field in ("schema_name", "table_name", "column_name", "constraint_name"):
+        value = getattr(diagnostic, field, None)
+        if value:
+            event[f"database_{field}"] = value
+
     if isinstance(original_error, sqlite3.Error):
         event["database_error"] = str(original_error)[:500]
         error_code = getattr(original_error, "sqlite_errorcode", None)
