@@ -1,5 +1,4 @@
 import uuid
-import time
 import logging
 import secrets
 import hashlib
@@ -14,10 +13,10 @@ from google.oauth2 import id_token
 
 from ..core.database import get_db
 from ..api.deps import expand_lab_permissions, get_current_token_payload
-from ..services.otp_service import generate_stateless_otp, verify_stateless_otp
+from ..services.otp_service import create_otp_challenge, verify_otp_challenge
 from ..core.rate_limit import limiter
 from ..core.security import create_access_token, get_password_hash, verify_password
-from ..services.email_service import send_password_reset_otp, send_registration_otp
+from ..services.email_service import send_login_otp, send_password_reset_otp, send_registration_otp
 from ..models.user import User
 from ..models.lab import Lab
 from ..models.labmembership import LabMembership, MembershipStatus
@@ -52,6 +51,15 @@ def _password_reset_target(email: str, password_hash: str) -> str:
         hashlib.sha256,
     ).hexdigest()
     return f"user-password-reset:{email.lower()}:{fingerprint}"
+
+
+def _login_otp_target(email: str, password_hash: str) -> str:
+    fingerprint = hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        password_hash.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"user-login:{email.lower()}:{fingerprint}"
 
 
 def _build_token_response(db: Session, user: User) -> dict:
@@ -165,7 +173,7 @@ def _has_privileged_access(db: Session, user: User) -> bool:
 
 
 # ==========================================
-# 1. REGISTER: REQUEST OTPs (Stateless Cryptography)
+# 1. REGISTER: REQUEST OTPs
 # ==========================================
 @router.post("/request-otp", response_model=OTPResponse, status_code=status.HTTP_200_OK)
 @limiter.limit("3/hour")
@@ -176,47 +184,28 @@ def request_registration_otps(
     db: Session = Depends(get_db)
 ):
     """
-    Validates user does not exist, generates stateless OTPs, and hands the 
-    cryptographic state tokens back to the frontend.
-    Zero-Knowledge OTP Generation.
-    Impervious to User Enumeration, Timing Attacks, and SMS Bombing.
+    Issues an email challenge without revealing whether the email is already registered.
     """
-    start_time = time.time()
     clean_email = payload.email.lower()
     clean_mobile = payload.mobile
 
-    # 🛡️ LAYER 1: MULTI-VECTOR RATE LIMITING (Ultra-Fast RAM Check)
-    # 1a. Block the physical device/server if it makes more than 5 requests per minute
-    # client_ip = request.client.host if request.client else "unknown"
-    # enforce_rate_limit(key_prefix="reg_ip", identifier=client_ip, max_requests=5, window_seconds=60)
-    
-    # 1b. Block specific phone numbers and emails from being spammed
-    # enforce_rate_limit(key_prefix="reg_mobile", identifier=clean_mobile, max_requests=3, window_seconds=60)
-    # enforce_rate_limit(key_prefix="reg_email", identifier=clean_email, max_requests=3, window_seconds=60)
-
-    # ⚡ FAST QUERY: SQLAlchemy 2.0 Syntax
     stmt = select(User).where(
         or_(User.email == clean_email, User.mobile == clean_mobile)
     )
     existing_user = db.execute(stmt).scalars().first()
-
-    # 🛡️ LAYER 2: ENUMERATION DEFENSE (Always generate tokens to equal CPU load)
-    # mobile_otp, mobile_token = generate_stateless_otp(clean_mobile)
-    email_otp, email_token = generate_stateless_otp(clean_email, purpose="registration")
+    email_otp, email_token = create_otp_challenge(
+        db,
+        clean_email,
+        purpose="registration",
+        expires_in_minutes=10,
+    )
 
     if not existing_user:
         background_tasks.add_task(send_registration_otp, clean_email, email_otp)
 
     
-    # 🛡️ LAYER 3: TIMING EQUALIZATION 
-    # Ensure every single request takes exactly 150ms to prevent latency guessing
-    elapsed = time.time() - start_time
-    target_latency = 0.150 
-    if elapsed < target_latency:
-        time.sleep(target_latency - elapsed)
-
     return OTPResponse(
-        message="Please check your email. OTPs sent successfully.",
+        message="If these details are available for registration, a verification code will be sent.",
         email_verification_token=email_token,
         mobile_verification_token="",
         expires_in_minutes=10
@@ -235,16 +224,13 @@ def register_owner(
 ):
     """
     Registers a new Lab Owner. 
-    Mathematically verifies the OTPs using the tokens provided by the frontend.
+    Verifies the one-time email challenge before creating the account.
     """
     clean_email = user_in.email.lower()
     clean_mobile = user_in.mobile
 
-    # 1. Verify Cryptographic Tokens
-    # if not verify_stateless_otp(clean_mobile, user_in.mobile_otp, user_in.mobile_verification_token):
-    #     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired Mobile OTP.")
-
-    if not verify_stateless_otp(
+    if not verify_otp_challenge(
+        db,
         clean_email,
         user_in.email_otp,
         user_in.email_verification_token,
@@ -280,12 +266,9 @@ def register_owner(
     try:
         db.commit()
         db.refresh(new_user)
-    except Exception:
+    except SQLAlchemyError:
         db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="A database error occurred during registration."
-        )
+        raise
     
     return new_user
 
@@ -302,31 +285,21 @@ def request_login_otp(
     db: Session = Depends(get_db)
 ):
     """
-    Step 1 of Passwordless Login: Validates user exists and dispatches SMS.
-    Step 1: Validates user exists and dispatches SMS.
-    Uses strict Latency Equalization & Payload padding to prevent enumeration bots.
+    Validates credentials and sends a one-time email code.
     """
-    start_time = time.time()
     clean_mobile = payload.mobile
     password = payload.password
-    # 🛡️ RATE LIMITING: Prevent SMS Bombing & Database CPU Spikes
-    # enforce_rate_limit(key_prefix="login_otp", identifier=clean_mobile, max_requests=3, window_seconds=60)
 
-
-    # 1. Ensure user actually exists and is active
     stmt = select(User).where(User.mobile == clean_mobile)
     user = db.execute(stmt).scalars().first()
 
-     # 2. DEFENSE IN DEPTH: Timing Equalization
     if not user:
-        # 🚨 CRITICAL: CPU spends time hashing to prevent user enumeration
         verify_password(password, settings.DUMMY_HASH)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, 
             detail="Incorrect mobile number or password."
         )
     
-    # 3. Verify Real Password
     if not verify_password(password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, 
@@ -339,19 +312,13 @@ def request_login_otp(
             detail="This account has been deactivated."
         )
     
-    # 2. Process logic exactly the same to equalize CPU cycles
-    if user.is_active:
-        email_otp, email_token = generate_stateless_otp(user.email, purpose="login")
-        # background_tasks.add_task(send_email, user.email, email_otp)
-        background_tasks.add_task(send_registration_otp, user.email, email_otp)
-        # mobile_otp, mobile_token = generate_stateless_otp(clean_mobile)  # 2. Generate Cryptographic State
-        # background_tasks.add_task(send_sms, clean_mobile, mobile_otp) # 3. Dispatch Non-Blocking SMS
-    
-    # 4. LATENCY EQUALIZATION: Pad execution time to stop millisecond fingerprinting
-    elapsed = time.time() - start_time
-    target_latency = 0.350 
-    if elapsed < target_latency:
-        time.sleep(target_latency - elapsed)
+    email_otp, email_token = create_otp_challenge(
+        db,
+        _login_otp_target(user.email, user.hashed_password),
+        purpose="login",
+        expires_in_minutes=10,
+    )
+    background_tasks.add_task(send_login_otp, user.email, email_otp, 10)
     
     return LoginOTPResponse(
         message="OTP sent successfully.",
@@ -384,8 +351,9 @@ def login_with_otp(
         )
 
     # 1. Verify Cryptographic Token
-    is_valid = verify_stateless_otp(
-        target=user.email,
+    is_valid = verify_otp_challenge(
+        db,
+        target=_login_otp_target(user.email, user.hashed_password),
         plain_otp=login_request.mobile_otp,
         verification_token=login_request.mobile_verification_token,
         purpose="login",
@@ -532,7 +500,8 @@ def request_password_reset(
         user.hashed_password if eligible_user else settings.DUMMY_HASH
     )
     target = _password_reset_target(email, password_hash)
-    otp, verification_token = generate_stateless_otp(
+    otp, verification_token = create_otp_challenge(
+        db,
         target,
         purpose=PASSWORD_RESET_PURPOSE,
         expires_in_minutes=PASSWORD_RESET_EXPIRES_MINUTES,
@@ -579,7 +548,8 @@ def confirm_password_reset(
 
     if (
         not eligible_user
-        or not verify_stateless_otp(
+        or not verify_otp_challenge(
+            db,
             target,
             payload.otp,
             payload.verification_token,
@@ -597,11 +567,7 @@ def confirm_password_reset(
         db.commit()
     except SQLAlchemyError:
         db.rollback()
-        logger.exception("Password reset failed.")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Could not reset the password. Please try again.",
-        )
+        raise
 
     return PasswordResetConfirmResponse(
         message="Password reset successfully. You can now sign in."

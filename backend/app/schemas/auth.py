@@ -72,7 +72,12 @@ class SendRegistrationOTP(BaseModel):
 # ==========================================
 class SendLoginOTP(BaseModel):
     mobile: SanitizedMobile
-    password: str = Field(..., description="User password to enforce Multi-Factor Authentication (2FA).")
+    password: str = Field(
+        ...,
+        min_length=1,
+        max_length=128,
+        description="User password to enforce Multi-Factor Authentication (2FA).",
+    )
 
 
 # ==========================================
@@ -104,7 +109,7 @@ class OwnerRegisterRequest(UserBase):
 
     # STATELESS TOKENS RETURNED BY THE FRONTEND
     mobile_verification_token: str = Field(..., description="The JWT token returned during Step 1.")
-    email_verification_token: str = Field(..., description="The JWT token returned during Step 1.")
+    email_verification_token: str = Field(..., max_length=256, description="The challenge token returned during Step 1.")
     
     @model_validator(mode='after')
     def validate_conditional_otps(self) -> 'OwnerRegisterRequest':
@@ -139,7 +144,7 @@ class UserResponse(UserBase):
 class LoginWithOTPRequest(BaseModel):
     mobile: SanitizedMobile
     mobile_otp: str = Field(..., min_length=6, max_length=6, description="6-digit mobile OTP")
-    mobile_verification_token: str = Field(..., description="The JWT state token returned in Step 1")
+    mobile_verification_token: str = Field(..., max_length=256, description="The challenge token returned in Step 1")
 
 
 class GoogleSignInRequest(BaseModel):
@@ -159,7 +164,7 @@ class PasswordResetRequestResponse(BaseModel):
 class PasswordResetConfirm(BaseModel):
     email: EmailStr
     otp: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
-    verification_token: str = Field(..., min_length=1, max_length=8192)
+    verification_token: str = Field(..., min_length=1, max_length=256)
     new_password: StrongPassword
 
 

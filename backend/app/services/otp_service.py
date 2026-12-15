@@ -1,81 +1,120 @@
 import hashlib
 import hmac
-import jwt
 import secrets
 import string
 from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import delete, select, update
+from sqlalchemy.orm import Session
+
 from ..core.config import settings
+from ..models.authchallenge import AuthOTPChallenge
 
-# ---------------------------------------------------------
-# CONFIGURATION (Store in .env in production)
-# ---------------------------------------------------------
-OTP_SECRET_KEY = settings.SECRET_KEY
-ALGORITHM = settings.ALGORITHM
-OTP_EXPIRY_MINUTES = settings.ACCESS_TOKEN_EXPIRE_MINUTES
+MAX_OTP_ATTEMPTS = 5
+CHALLENGE_RETENTION = timedelta(days=1)
 
-def generate_stateless_otp(
+
+def _keyed_hash(value: str) -> str:
+    return hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        value.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def _target_hash(target: str) -> str:
+    return _keyed_hash(target.strip().lower())
+
+
+def create_otp_challenge(
+    db: Session,
     target: str,
-    purpose: str | None = None,
-    expires_in_minutes: int | None = None,
+    purpose: str,
+    expires_in_minutes: int,
 ) -> tuple[str, str]:
-    """
-    Generates a 6-digit OTP and a cryptographic verification token.
-    Returns: (plain_otp, verification_token)
-    """
-    # 1. Generate the random 6-digit OTP
-    plain_otp = ''.join(secrets.choice(string.digits) for _ in range(6))
-    
-    # 2. Hash the OTP using SHA-256. 
-    # We salt it with the Secret Key so hackers can't reverse-engineer it using rainbow tables.
-    otp_hash = hashlib.sha256((plain_otp + OTP_SECRET_KEY).encode('utf-8')).hexdigest()
-    
-    # 3. Create a short-lived payload
-    if expires_in_minutes is not None and expires_in_minutes <= 0:
+    if expires_in_minutes <= 0:
         raise ValueError("OTP expiry must be a positive number of minutes.")
 
-    expire = datetime.now(timezone.utc) + timedelta(
-        minutes=expires_in_minutes or OTP_EXPIRY_MINUTES
+    now = datetime.now(timezone.utc)
+    target_digest = _target_hash(target)
+    otp = "".join(secrets.choice(string.digits) for _ in range(6))
+    verification_token = secrets.token_urlsafe(32)
+
+    db.execute(
+        update(AuthOTPChallenge)
+        .where(
+            AuthOTPChallenge.target_hash == target_digest,
+            AuthOTPChallenge.purpose == purpose,
+            AuthOTPChallenge.consumed_at.is_(None),
+        )
+        .values(consumed_at=now)
     )
-    payload = {
-        "sub": target.lower(), # The phone number or email
-        "otp_hash": otp_hash,  # The mathematical proof of the OTP
-        "exp": expire
-    }
-    if purpose is not None:
-        payload["purpose"] = purpose
-    
-    # 4. Sign the payload into a JWT Verification Token
-    verification_token = jwt.encode(payload, OTP_SECRET_KEY, algorithm=ALGORITHM)
-    
-    return plain_otp, verification_token
+    db.execute(
+        delete(AuthOTPChallenge).where(
+            AuthOTPChallenge.created_at < now - CHALLENGE_RETENTION
+        )
+    )
+    db.add(
+        AuthOTPChallenge(
+            token_hash=hashlib.sha256(verification_token.encode("utf-8")).hexdigest(),
+            target_hash=target_digest,
+            purpose=purpose,
+            otp_hash=_keyed_hash(otp),
+            expires_at=now + timedelta(minutes=expires_in_minutes),
+        )
+    )
+    db.commit()
+    return otp, verification_token
 
 
-def verify_stateless_otp(
+def verify_otp_challenge(
+    db: Session,
     target: str,
     plain_otp: str,
     verification_token: str,
-    purpose: str | None = None,
+    purpose: str,
 ) -> bool:
-    """
-    Verifies the user's OTP entirely mathematically. Zero database lookups.
-    """
-    try:
-        # 1. Decode token (PyJWT automatically throws an error if it's expired or tampered with)
-        payload = jwt.decode(verification_token, OTP_SECRET_KEY, algorithms=[ALGORITHM])
-        
-        # 2. Verify target matches (Prevents a hacker from using a Mobile Token to verify an Email)
-        if payload.get("sub") != target.lower():
-            return False
-        if payload.get("purpose") != purpose:
-            return False
-            
-        # 3. Re-hash the OTP that the user typed in
-        expected_hash = hashlib.sha256((plain_otp + OTP_SECRET_KEY).encode('utf-8')).hexdigest()
-        
-        # 4. Securely compare the hashes (hmac.compare_digest prevents timing attacks)
-        return hmac.compare_digest(expected_hash, payload.get("otp_hash", ""))
-        
-    except jwt.ExpiredSignatureError:
-        return False # Token lived past 10 minutes
-    except jwt.PyJWTError:
-        return False # Token was mangled or signatures didn't match
+    if not verification_token or len(verification_token) > 256:
+        return False
+
+    token_hash = hashlib.sha256(verification_token.encode("utf-8")).hexdigest()
+    challenge = db.execute(
+        select(AuthOTPChallenge)
+        .where(AuthOTPChallenge.token_hash == token_hash)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if challenge is None or challenge.consumed_at is not None:
+        return False
+
+    expires_at = challenge.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    if expires_at <= now:
+        return False
+
+    if (
+        challenge.purpose != purpose
+        or not hmac.compare_digest(challenge.target_hash, _target_hash(target))
+    ):
+        return False
+
+    if challenge.attempts >= MAX_OTP_ATTEMPTS:
+        challenge.consumed_at = now
+        db.commit()
+        return False
+
+    if (
+        len(plain_otp) != 6
+        or not plain_otp.isdigit()
+        or not hmac.compare_digest(challenge.otp_hash, _keyed_hash(plain_otp))
+    ):
+        challenge.attempts += 1
+        if challenge.attempts >= MAX_OTP_ATTEMPTS:
+            challenge.consumed_at = now
+        db.commit()
+        return False
+
+    challenge.consumed_at = now
+    db.commit()
+    return True

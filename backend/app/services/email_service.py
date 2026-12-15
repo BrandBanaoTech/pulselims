@@ -334,6 +334,21 @@ async def send_password_reset_otp(
     )
 
 
+async def send_login_otp(
+    target_email: EmailStr,
+    otp_code: str,
+    expires_in_minutes: int,
+):
+    await _send_sensitive_access_email(
+        target_email,
+        "Your PulseLIMS sign-in code",
+        "Sign-in verification",
+        "Use this one-time code to complete your sign-in.",
+        otp_code,
+        expires_in_minutes,
+    )
+
+
 async def send_admin_password_reset_otp(
     target_email: EmailStr,
     otp_code: str,

@@ -33,7 +33,7 @@ from ..api.deps import require_admin_cookie
 from ..core.security import verify_password, create_access_token, get_password_hash, decode_access_token
 from ..schemas.auth import StrongPassword
 from ..services.email_service import send_admin_login_otp, send_admin_password_reset_otp
-from ..services.otp_service import generate_stateless_otp, verify_stateless_otp
+from ..services.otp_service import create_otp_challenge, verify_otp_challenge
 
 # 🚀 FIX 1: Use standard Python logging, NOT asyncio.log
 logger = logging.getLogger(__name__)
@@ -154,7 +154,7 @@ def process_login(
     email: str = Form(...),
     password: Optional[str] = Form(None),
     otp: Optional[str] = Form(None),
-    verification_token: Optional[str] = Form(None),
+    verification_token: Optional[str] = Form(None, max_length=256),
     db: Session = Depends(get_db)
 ):
     clean_email = email.strip().lower()
@@ -174,7 +174,8 @@ def process_login(
                 headers={"Cache-Control": "no-store"},
             )
 
-        otp, state_token = generate_stateless_otp(
+        otp, state_token = create_otp_challenge(
+            db,
             _admin_login_target(clean_email, user.hashed_password),
             purpose=ADMIN_LOGIN_PURPOSE,
             expires_in_minutes=ADMIN_LOGIN_EXPIRES_MINUTES,
@@ -202,7 +203,8 @@ def process_login(
         or not user.is_platform_admin
         or not user.is_active
         or not verification_token
-        or not verify_stateless_otp(
+        or not verify_otp_challenge(
+            db,
             _admin_login_target(clean_email, user.hashed_password),
             otp,
             verification_token,
@@ -272,7 +274,8 @@ def request_admin_password_reset(
         else settings.DUMMY_HASH
     )
     reset_target = _admin_password_reset_target(clean_email, password_hash)
-    otp, verification_token = generate_stateless_otp(
+    otp, verification_token = create_otp_challenge(
+        db,
         reset_target,
         purpose=ADMIN_PASSWORD_RESET_PURPOSE,
         expires_in_minutes=ADMIN_PASSWORD_RESET_EXPIRES_MINUTES,
@@ -303,7 +306,7 @@ def reset_admin_password(
     request: Request,
     email: str = Form(..., max_length=320),
     otp: str = Form(..., min_length=6, max_length=6),
-    verification_token: str = Form(...),
+    verification_token: str = Form(..., max_length=256),
     new_password: str = Form(..., min_length=12, max_length=128),
     confirm_password: str = Form(..., min_length=12, max_length=128),
     db: Session = Depends(get_db),
@@ -318,7 +321,8 @@ def reset_admin_password(
     )
     reset_target = _admin_password_reset_target(clean_email, password_hash)
 
-    if user is None or not eligible_admin or not verify_stateless_otp(
+    if user is None or not eligible_admin or not verify_otp_challenge(
+        db,
         reset_target,
         otp,
         verification_token,
