@@ -9,8 +9,8 @@ from .config import settings
 SQLALCHEMY_DATABASE_URL = settings.DATABASE_URL
 
 # Fix for common Cloud/Heroku/Render URI schemes
-if SQLALCHEMY_DATABASE_URL.startswith("postgres://"):
-    SQLALCHEMY_DATABASE_URL = SQLALCHEMY_DATABASE_URL.replace("postgres://", "postgresql://", 1)
+# if SQLALCHEMY_DATABASE_URL.startswith("postgres://"):
+#     SQLALCHEMY_DATABASE_URL = SQLALCHEMY_DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
 # Configure the Engine
 if "sqlite" in SQLALCHEMY_DATABASE_URL:
