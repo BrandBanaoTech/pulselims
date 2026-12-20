@@ -6,6 +6,7 @@ import { isAxiosError } from "axios";
 import { ArrowRight, HeartPulse, ShieldCheck, UserPlus } from "lucide-react";
 
 import { teamService } from "@/features/labs/api/team.service";
+import { useAuthStore } from "@/store/useAuthStore";
 import { PhoneCountrySelector } from "./PhoneCountrySelector";
 import { defaultPhoneCountry, parseNationalPhoneNumber, type PhoneCountryOption } from "@/lib/phone";
 import { toast } from "@/lib/toast";
@@ -28,6 +29,7 @@ function getErrorMessage(error: unknown): string {
 
 export function AcceptTeamInvitationForm({ labId, email }: AcceptTeamInvitationFormProps) {
   const router = useRouter();
+  const { token, user, setActiveLab, updateUser } = useAuthStore();
   const [otp, setOtp] = useState("");
   const [fullName, setFullName] = useState("");
   const [mobile, setMobile] = useState("");
@@ -61,8 +63,15 @@ export function AcceptTeamInvitationForm({ labId, email }: AcceptTeamInvitationF
         ...(cleanMobile ? { mobile: cleanMobile } : {}),
         ...(password ? { password } : {}),
       });
-      toast.success("Invitation accepted", "Sign in to open your laboratory LabSpace.");
-      router.replace("/login");
+      if (token && user?.email.toLowerCase() === email.toLowerCase()) {
+        setActiveLab(labId);
+        updateUser({ default_lab_id: labId });
+        toast.success("Invitation accepted", "Opening your laboratory LabSpace.");
+        router.replace("/intakes");
+      } else {
+        toast.success("Invitation accepted", "Sign in to open your laboratory LabSpace.");
+        router.replace("/login");
+      }
     } catch (submitError) {
       setError(getErrorMessage(submitError));
     } finally {

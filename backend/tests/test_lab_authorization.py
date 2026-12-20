@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 import jwt
 from sqlalchemy import create_engine
@@ -21,6 +21,7 @@ from app.core.rate_limit import limiter
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.models.lab import Lab
 from app.models.labaccessaudit import LabAccessAuditLog
+from app.models.labinvitation import LabInvitation
 from app.models.labmembership import LabMembership, MembershipStatus
 from app.models.doctor import Doctor
 from app.models.patientportal import PatientPortalAccessSession, PatientPortalChallenge
@@ -29,6 +30,7 @@ from app.models.reportshare import ReportShare
 from app.models.intake import Intake
 from app.models.lab import LabTest
 from app.models.report import LabReport, LabReportResult, LabTestParameterOverride
+from app.models.report_review_presence import ReportReviewPresence
 from app.models.testdictionary import (
     DepartmentEnum,
     MasterCatalogParameter,
@@ -37,7 +39,10 @@ from app.models.testdictionary import (
 )
 from app.routers.intake import router as intake_router
 from app.routers.lab import get_lab_details, router as lab_router
-from app.routers.membership import router as membership_router
+from app.routers.membership import (
+    invitations_router,
+    router as membership_router,
+)
 from app.routers.doctors import router as doctors_router
 from app.routers.reports import (
     PORTAL_ROUTER,
@@ -54,8 +59,8 @@ from app.schemas.intake import (
     PriorityEnum,
 )
 from app.routers.templates import router as templates_router
-from app.routers.auth import router as auth_router
-from app.routers.testdictionary import update_lab_test
+from app.routers.auth import _build_token_response, router as auth_router
+from app.routers.testdictionary import router as lab_test_dictionary_router, update_lab_test
 from app.models.user import User
 from app.schemas.testdictionary import LabParameterOverrideInput, LabTestUpdate
 
@@ -161,6 +166,12 @@ class LabAuthorizationTests(unittest.TestCase):
         client_host = f"127.{(client_id >> 16) & 255}.{(client_id >> 8) & 255}.{client_id & 255}"
         port = 1024 + client_id % 64000
         return TestClient(app, client=(client_host, port))
+
+    def permission_request(self, method="GET", route_path="/intakes"):
+        return SimpleNamespace(
+            method=method,
+            scope={"route": SimpleNamespace(path=route_path)},
+        )
 
     def access_token(self, user):
         return create_access_token(
@@ -532,9 +543,55 @@ class LabAuthorizationTests(unittest.TestCase):
         checker = require_lab_permission("view_intakes")
 
         with self.assertRaises(HTTPException) as raised:
-            checker(str(self.other_lab.id), self.db, self.payload)
+            checker(self.permission_request(), str(self.other_lab.id), self.db, self.payload)
 
         self.assertEqual(raised.exception.status_code, 403)
+
+    def test_expired_trial_is_read_only_except_for_safe_workspace_actions(self):
+        now = datetime.now(timezone.utc)
+        self.lab.trial_started_at = now - timedelta(days=20)
+        self.lab.trial_ends_at = now - timedelta(days=6)
+        self.db.commit()
+
+        router = APIRouter()
+
+        @router.get("/guarded")
+        def guarded_read(_token=Depends(require_lab_permission("view_intakes"))):
+            return {"ok": True}
+
+        @router.post("/guarded")
+        def guarded_write(_token=Depends(require_lab_permission("manage_intakes"))):
+            return {"ok": True}
+
+        @router.post("/reports/{intake_id}/review-presence")
+        def review_presence(_token=Depends(require_lab_permission("review_reports"))):
+            return {"ok": True}
+
+        @router.delete("/labs/{lab_id}")
+        def delete_lab(_token=Depends(require_lab_permission("owner"))):
+            return {"ok": True}
+
+        client = self.create_api_client(router)
+        headers = {
+            "Authorization": f"Bearer {self.access_token(self.owner)}",
+            "X-Lab-ID": str(self.lab.id),
+        }
+
+        self.assertEqual(client.get("/guarded", headers=headers).status_code, 200)
+        blocked_write = client.post("/guarded", headers=headers)
+        self.assertEqual(blocked_write.status_code, 402, blocked_write.text)
+        self.assertEqual(
+            blocked_write.json()["detail"]["error_code"],
+            "SUBSCRIPTION_REQUIRED",
+        )
+        self.assertEqual(
+            client.post("/reports/example/review-presence", headers=headers).status_code,
+            200,
+        )
+        self.assertEqual(
+            client.delete(f"/labs/{self.lab.id}", headers=headers).status_code,
+            200,
+        )
 
     def test_intake_api_rejects_cross_lab_context(self):
         app = FastAPI()
@@ -692,18 +749,19 @@ class LabAuthorizationTests(unittest.TestCase):
 
         self.assertEqual(invite_response.status_code, 201)
         self.assertEqual(len(issued_codes), 1)
-        new_user = self.db.query(User).filter_by(email="new.staff@example.com").one()
-        membership = self.db.query(LabMembership).filter_by(
-            user_id=new_user.id,
+        self.assertIsNone(
+            self.db.query(User).filter_by(email="new.staff@example.com").first()
+        )
+        invitation = self.db.query(LabInvitation).filter_by(
+            email="new.staff@example.com",
             lab_id=self.lab.id,
         ).one()
-        self.assertEqual(membership.status, MembershipStatus.PENDING)
-        self.assertTrue(membership.account_setup_required)
+        self.assertIsNotNone(invitation.otp_hash)
 
         accepted = client.post(
             f"/labs/{self.lab.id}/staff/accept",
             json={
-                "email": new_user.email,
+                "email": "new.staff@example.com",
                 "otp": issued_codes[0],
                 "full_name": "New Staff",
                 "mobile": "+919876543210",
@@ -711,12 +769,23 @@ class LabAuthorizationTests(unittest.TestCase):
             },
         )
         self.assertEqual(accepted.status_code, 200, accepted.text)
+        new_user = self.db.query(User).filter_by(email="new.staff@example.com").one()
+        membership = self.db.query(LabMembership).filter_by(
+            user_id=new_user.id,
+            lab_id=self.lab.id,
+        ).one()
         self.db.refresh(new_user)
         self.db.refresh(membership)
         self.assertTrue(new_user.is_active)
         self.assertTrue(new_user.is_verified)
         self.assertEqual(new_user.default_lab_id, self.lab.id)
         self.assertEqual(membership.status, MembershipStatus.ACTIVE)
+        self.assertIsNone(
+            self.db.query(LabInvitation).filter_by(
+                email="new.staff@example.com",
+                lab_id=self.lab.id,
+            ).first()
+        )
 
         listed = client.get(
             f"/labs/{self.lab.id}/staff",
@@ -758,6 +827,227 @@ class LabAuthorizationTests(unittest.TestCase):
         self.assertEqual(removed.status_code, 204)
         self.db.refresh(new_user)
         self.assertIsNone(new_user.default_lab_id)
+
+    def test_registered_user_joins_only_after_accepting_invitation(self):
+        self.db.query(LabMembership).filter(
+            LabMembership.user_id == self.owner.id,
+            LabMembership.lab_id == self.lab.id,
+        ).update({"permissions": ["owner"]})
+        existing_user = User(
+            id=uuid.uuid4(),
+            email="existing.staff@example.com",
+            full_name="Existing Staff",
+            mobile="+919876543210",
+            hashed_password="existing-password-hash",
+            is_active=True,
+            is_verified=True,
+        )
+        self.db.add(existing_user)
+        self.db.commit()
+        client = self.create_api_client(membership_router)
+        headers = {
+            "Authorization": f"Bearer {self.access_token(self.owner)}",
+            "X-Lab-ID": str(self.lab.id),
+        }
+        issued_codes = []
+
+        async def fake_send_invitation(_email, otp, _lab_name, _lab_id, _expires):
+            issued_codes.append(otp)
+
+        with patch("app.routers.membership.send_lab_invitation_otp", fake_send_invitation):
+            invited = client.post(
+                f"/labs/{self.lab.id}/staff/invite",
+                headers=headers,
+                json={"email": existing_user.email, "role": "reviewer"},
+            )
+        self.assertEqual(invited.status_code, 201, invited.text)
+        self.assertIsNone(
+            self.db.query(LabMembership).filter_by(
+                user_id=existing_user.id,
+                lab_id=self.lab.id,
+            ).first()
+        )
+        roster = client.get(f"/labs/{self.lab.id}/staff", headers=headers)
+        invitation_row = next(
+            item for item in roster.json() if item["email"] == existing_user.email
+        )
+        self.assertIsNone(invitation_row["user_id"])
+        self.assertEqual(invitation_row["status"], "PENDING")
+
+        accepted = client.post(
+            f"/labs/{self.lab.id}/staff/accept",
+            json={"email": existing_user.email, "otp": issued_codes[0]},
+        )
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        self.assertEqual(
+            self.db.query(LabMembership).filter_by(
+                user_id=existing_user.id,
+                lab_id=self.lab.id,
+            ).one().status,
+            MembershipStatus.ACTIVE,
+        )
+
+    def test_authenticated_user_can_only_view_and_accept_their_invitation(self):
+        self.db.query(LabMembership).filter(
+            LabMembership.user_id == self.owner.id,
+            LabMembership.lab_id == self.lab.id,
+        ).update({"permissions": ["owner"]})
+        invited_user = User(
+            id=uuid.uuid4(),
+            email="joiner@example.com",
+            full_name="Invited User",
+            mobile="+919876543210",
+            hashed_password="existing-password-hash",
+            is_active=True,
+            is_verified=True,
+        )
+        other_user = User(
+            id=uuid.uuid4(),
+            email="other.joiner@example.com",
+            full_name="Other User",
+            mobile="+919876543211",
+            hashed_password="existing-password-hash",
+            is_active=True,
+            is_verified=True,
+        )
+        self.db.add_all([invited_user, other_user])
+        self.db.commit()
+        client = self.create_api_client(membership_router, invitations_router)
+        owner_headers = {
+            "Authorization": f"Bearer {self.access_token(self.owner)}",
+            "X-Lab-ID": str(self.lab.id),
+        }
+
+        async def fake_send_invitation(*_args):
+            return None
+
+        with patch("app.routers.membership.send_lab_invitation_otp", fake_send_invitation):
+            sent = client.post(
+                f"/labs/{self.lab.id}/staff/invite",
+                headers=owner_headers,
+                json={"email": invited_user.email, "role": "staff"},
+            )
+        self.assertEqual(sent.status_code, 201, sent.text)
+
+        invited_headers = {
+            "Authorization": f"Bearer {self.access_token(invited_user)}",
+        }
+        other_headers = {
+            "Authorization": f"Bearer {self.access_token(other_user)}",
+        }
+        visible = client.get("/invitations", headers=invited_headers)
+        hidden = client.get("/invitations", headers=other_headers)
+        self.assertEqual(visible.status_code, 200, visible.text)
+        self.assertEqual(len(visible.json()), 1)
+        self.assertEqual(visible.json()[0]["lab_id"], str(self.lab.id))
+        self.assertEqual(hidden.status_code, 200, hidden.text)
+        self.assertEqual(hidden.json(), [])
+
+        invitation_id = visible.json()[0]["id"]
+        denied = client.post(
+            f"/invitations/{invitation_id}/accept",
+            headers=other_headers,
+        )
+        self.assertEqual(denied.status_code, 404)
+        accepted = client.post(
+            f"/invitations/{invitation_id}/accept",
+            headers=invited_headers,
+        )
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        self.assertEqual(accepted.json()["lab_id"], str(self.lab.id))
+        self.db.refresh(invited_user)
+        self.assertEqual(invited_user.default_lab_id, self.lab.id)
+        self.assertEqual(
+            self.db.query(LabMembership).filter_by(
+                user_id=invited_user.id,
+                lab_id=self.lab.id,
+            ).one().status,
+            MembershipStatus.ACTIVE,
+        )
+
+    def test_team_invitation_limit_counts_outstanding_invitations(self):
+        from app.routers import membership as membership_router_module
+
+        self.db.query(LabMembership).filter(
+            LabMembership.user_id == self.owner.id,
+            LabMembership.lab_id == self.lab.id,
+        ).update({"permissions": ["owner"]})
+        self.db.commit()
+        client = self.create_api_client(membership_router)
+        headers = {
+            "Authorization": f"Bearer {self.access_token(self.owner)}",
+            "X-Lab-ID": str(self.lab.id),
+        }
+
+        async def fake_send_invitation(*_args):
+            return None
+
+        with (
+            patch.object(membership_router_module, "MAX_TEAM_MEMBERS_PER_LAB", 1),
+            patch("app.routers.membership.send_lab_invitation_otp", fake_send_invitation),
+        ):
+            first = client.post(
+                f"/labs/{self.lab.id}/staff/invite",
+                headers=headers,
+                json={"email": "first.invite@example.com", "role": "staff"},
+            )
+            second = client.post(
+                f"/labs/{self.lab.id}/staff/invite",
+                headers=headers,
+                json={"email": "second.invite@example.com", "role": "staff"},
+            )
+
+        self.assertEqual(first.status_code, 201, first.text)
+        self.assertEqual(first.json()["team_members_used"], 1)
+        self.assertEqual(second.status_code, 409, second.text)
+        self.assertIsNone(
+            self.db.query(User).filter_by(email="second.invite@example.com").first()
+        )
+        self.assertEqual(
+            self.db.query(LabInvitation).filter_by(lab_id=self.lab.id).count(),
+            1,
+        )
+
+    def test_expired_trial_blocks_team_invitation_acceptance_without_creating_membership(self):
+        invitee = User(
+            id=uuid.uuid4(),
+            email="joiner@example.com",
+            full_name="Invited Member",
+            hashed_password="unused",
+            is_active=True,
+            is_verified=True,
+        )
+        invitation = LabInvitation(
+            lab_id=self.lab.id,
+            email=invitee.email,
+            role="staff",
+            created_by_id=self.owner.id,
+            otp_hash=get_password_hash("123456"),
+            otp_expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
+            otp_attempts=0,
+        )
+        now = datetime.now(timezone.utc)
+        self.lab.trial_started_at = now - timedelta(days=20)
+        self.lab.trial_ends_at = now - timedelta(days=6)
+        self.db.add_all([invitee, invitation])
+        self.db.commit()
+        client = self.create_api_client(invitations_router)
+
+        response = client.post(
+            f"/invitations/{invitation.id}/accept",
+            headers={"Authorization": f"Bearer {self.access_token(invitee)}"},
+        )
+
+        self.assertEqual(response.status_code, 402, response.text)
+        self.assertEqual(response.json()["detail"]["error_code"], "SUBSCRIPTION_REQUIRED")
+        self.db.refresh(invitee)
+        self.assertIsNone(invitee.default_lab_id)
+        self.assertIsNone(
+            self.db.query(LabMembership).filter_by(
+                user_id=invitee.id,
+                lab_id=self.lab.id,
+            ).first()
+        )
 
     def test_team_routes_reject_path_lab_mismatch(self):
         self.db.query(LabMembership).filter(
@@ -820,6 +1110,63 @@ class LabAuthorizationTests(unittest.TestCase):
             self.db.query(User).filter_by(email="new.admin@example.com").first()
         )
 
+    def test_team_invitation_permissions_are_role_scoped(self):
+        self.set_non_owner_role("staff")
+        client = self.create_api_client(membership_router)
+        actor_headers = {
+            "Authorization": f"Bearer {self.access_token(self.other_owner)}",
+            "X-Lab-ID": str(self.lab.id),
+        }
+        owner_headers = {
+            "Authorization": f"Bearer {self.access_token(self.owner)}",
+            "X-Lab-ID": str(self.lab.id),
+        }
+        issued_codes = []
+
+        async def fake_send_invitation(_email, otp, _lab_name, _lab_id, _expires):
+            issued_codes.append(otp)
+
+        def invite(email, role, headers):
+            return client.post(
+                f"/labs/{self.lab.id}/staff/invite",
+                headers=headers,
+                json={"email": email, "role": role},
+            )
+
+        with patch("app.routers.membership.send_lab_invitation_otp", fake_send_invitation):
+            staff_denied = invite("staff.cannot.invite@example.com", "staff", actor_headers)
+            self.db.query(LabMembership).filter_by(
+                user_id=self.other_owner.id,
+                lab_id=self.lab.id,
+            ).update({"permissions": ["reviewer"]})
+            self.db.commit()
+            reviewer_denied = invite("reviewer.cannot.invite@example.com", "staff", actor_headers)
+
+            self.db.query(LabMembership).filter_by(
+                user_id=self.other_owner.id,
+                lab_id=self.lab.id,
+            ).update({"permissions": ["admin"]})
+            self.db.commit()
+            admin_invites_staff = invite("admin.invites.staff@example.com", "staff", actor_headers)
+            admin_invites_admin = invite("admin.cannot.invite.admin@example.com", "admin", actor_headers)
+            owner_invites_admin = invite("owner.invites.admin@example.com", "admin", owner_headers)
+
+        self.assertEqual(staff_denied.status_code, 403)
+        self.assertEqual(reviewer_denied.status_code, 403)
+        self.assertEqual(admin_invites_staff.status_code, 201, admin_invites_staff.text)
+        self.assertEqual(admin_invites_admin.status_code, 403)
+        self.assertEqual(owner_invites_admin.status_code, 201, owner_invites_admin.text)
+        self.assertEqual(len(issued_codes), 2)
+        self.assertEqual(
+            self.db.query(LabInvitation).filter_by(lab_id=self.lab.id).count(),
+            2,
+        )
+        self.assertIsNone(
+            self.db.query(LabInvitation)
+            .filter_by(email="admin.cannot.invite.admin@example.com")
+            .first()
+        )
+
     def test_invitation_otp_is_locked_after_five_failed_attempts(self):
         self.db.query(LabMembership).filter(
             LabMembership.user_id == self.owner.id,
@@ -855,14 +1202,15 @@ class LabAuthorizationTests(unittest.TestCase):
             )
             self.assertEqual(invalid.status_code, 400)
 
-        member = self.db.query(User).filter_by(email="locked.staff@example.com").one()
-        membership = self.db.query(LabMembership).filter_by(
-            user_id=member.id,
+        self.assertIsNone(
+            self.db.query(User).filter_by(email="locked.staff@example.com").first()
+        )
+        invitation = self.db.query(LabInvitation).filter_by(
+            email="locked.staff@example.com",
             lab_id=self.lab.id,
         ).one()
-        self.assertEqual(membership.otp_attempts, 5)
-        self.assertIsNone(membership.otp_hash)
-        self.assertEqual(membership.status, MembershipStatus.PENDING)
+        self.assertEqual(invitation.otp_attempts, 5)
+        self.assertIsNone(invitation.otp_hash)
 
     def test_undelivered_new_invitation_can_be_retried(self):
         self.db.query(LabMembership).filter(
@@ -887,13 +1235,14 @@ class LabAuthorizationTests(unittest.TestCase):
             )
         self.assertEqual(failed.status_code, 503)
 
-        user = self.db.query(User).filter_by(email="retry.staff@example.com").one()
-        membership = self.db.query(LabMembership).filter_by(
-            user_id=user.id,
+        self.assertIsNone(
+            self.db.query(User).filter_by(email="retry.staff@example.com").first()
+        )
+        invitation = self.db.query(LabInvitation).filter_by(
+            email="retry.staff@example.com",
             lab_id=self.lab.id,
         ).one()
-        self.assertFalse(user.is_active)
-        self.assertIsNone(membership.otp_hash)
+        self.assertIsNone(invitation.otp_hash)
 
         async def deliver(*_args):
             return None
@@ -905,13 +1254,13 @@ class LabAuthorizationTests(unittest.TestCase):
                 json={"email": "retry.staff@example.com", "role": "staff"},
             )
         self.assertEqual(retried.status_code, 201, retried.text)
-        self.db.refresh(membership)
-        self.assertIsNotNone(membership.otp_hash)
+        self.db.refresh(invitation)
+        self.assertIsNotNone(invitation.otp_hash)
 
     def test_allows_permission_for_active_default_lab(self):
         checker = require_lab_permission("view_intakes")
 
-        result = checker(str(self.lab.id), self.db, self.payload)
+        result = checker(self.permission_request(), str(self.lab.id), self.db, self.payload)
 
         self.assertIs(result, self.payload)
 
@@ -931,36 +1280,176 @@ class LabAuthorizationTests(unittest.TestCase):
         checker = require_lab_permission("manage_lab_settings")
 
         with self.assertRaises(HTTPException) as raised:
-            checker(str(self.lab.id), self.db, payload)
+            checker(self.permission_request(), str(self.lab.id), self.db, payload)
 
         self.assertEqual(raised.exception.status_code, 403)
 
     def test_reviewer_can_review_reports_but_cannot_approve_or_manage_settings(self):
         payload = self.set_non_owner_role("reviewer")
+        self.db.query(LabMembership).filter(
+            LabMembership.user_id == self.other_owner.id,
+            LabMembership.lab_id == self.lab.id,
+        ).update(
+            {
+                "permissions": [
+                    "reviewer",
+                    "view_intakes",
+                    "manage_intakes",
+                    "read_lab_settings",
+                    "view_doctors",
+                ]
+            }
+        )
+        self.db.commit()
 
         review_checker = require_lab_permission("review_reports")
-        self.assertIs(review_checker(str(self.lab.id), self.db, payload), payload)
+        self.assertIs(review_checker(self.permission_request(), str(self.lab.id), self.db, payload), payload)
+        report_view_checker = require_lab_permission("view_reports")
+        self.assertIs(report_view_checker(self.permission_request(), str(self.lab.id), self.db, payload), payload)
 
-        approve_checker = require_lab_permission("approve_reports")
-        with self.assertRaises(HTTPException) as approval_denied:
-            approve_checker(str(self.lab.id), self.db, payload)
-        self.assertEqual(approval_denied.exception.status_code, 403)
+        for permission in (
+            "approve_reports",
+            "manage_lab_settings",
+            "view_intakes",
+            "view_tests",
+            "view_doctors",
+            "share_reports",
+        ):
+            with self.subTest(permission=permission):
+                checker = require_lab_permission(permission)
+                with self.assertRaises(HTTPException) as raised:
+                    checker(self.permission_request(), str(self.lab.id), self.db, payload)
+                self.assertEqual(raised.exception.status_code, 403)
 
-        settings_checker = require_lab_permission("manage_lab_settings")
-        with self.assertRaises(HTTPException) as raised:
-            settings_checker(str(self.lab.id), self.db, payload)
+    def test_reviewer_queue_and_report_access_are_limited_to_pending_reviews(self):
+        pending_intake, pending_report = self.create_approved_report(
+            None,
+            "ACC-REVIEW-PENDING",
+        )
+        pending_intake.status = IntakeStatusEnum.PROCESSING
+        pending_report.status = "draft"
 
-        self.assertEqual(raised.exception.status_code, 403)
+        reviewed_intake, reviewed_report = self.create_approved_report(
+            None,
+            "ACC-REVIEW-COMPLETE",
+        )
+        reviewed_intake.status = IntakeStatusEnum.PROCESSING
+        reviewed_report.status = "reviewed"
+        self.db.commit()
+
+        self.set_non_owner_role("reviewer")
+        client = self.create_api_client(
+            reports_router,
+            intake_router,
+            doctors_router,
+            lab_router,
+            lab_test_dictionary_router,
+        )
+        headers = {
+            "Authorization": f"Bearer {self.access_token(self.other_owner)}",
+        }
+
+        queue = client.get("/reports/pending-review", headers=headers)
+        pending_detail = client.get(
+            f"/reports/{pending_intake.id}",
+            headers=headers,
+        )
+        reviewed_detail = client.get(
+            f"/reports/{reviewed_intake.id}",
+            headers=headers,
+        )
+        complete_review = client.post(
+            f"/reports/{reviewed_intake.id}/review",
+            headers=headers,
+        )
+        submit_pending_review = client.post(
+            f"/reports/{pending_intake.id}/review",
+            headers=headers,
+        )
+        refreshed_queue = client.get("/reports/pending-review", headers=headers)
+
+        self.assertEqual(queue.status_code, 200, queue.text)
+        self.assertEqual(
+            [item["intake_id"] for item in queue.json()["items"]],
+            [str(pending_intake.id)],
+        )
+        self.assertEqual(queue.json()["total"], 1)
+        self.assertEqual(pending_detail.status_code, 200, pending_detail.text)
+        self.assertEqual(reviewed_detail.status_code, 404)
+        self.assertEqual(complete_review.status_code, 404)
+        self.assertEqual(submit_pending_review.status_code, 200, submit_pending_review.text)
+        self.assertEqual(submit_pending_review.json()["status"], "reviewed")
+        self.assertEqual(refreshed_queue.json()["items"], [])
+        self.assertEqual(refreshed_queue.json()["total"], 0)
+
+        for path in (
+            "/intakes",
+            "/intakes/history",
+            "/tests",
+            "/tests/master-catalog",
+            "/doctors",
+            f"/labs/{self.lab.id}",
+        ):
+            with self.subTest(path=path):
+                response = client.get(path, headers=headers)
+                self.assertEqual(response.status_code, 403, response.text)
+
+    def test_reviewer_presence_is_live_scoped_and_can_be_cleared(self):
+        intake, report = self.create_approved_report(None, "ACC-REVIEW-PRESENCE")
+        intake.status = IntakeStatusEnum.PROCESSING
+        report.status = "draft"
+        self.db.commit()
+        self.set_non_owner_role("reviewer")
+        client = self.create_api_client(reports_router)
+        headers = {
+            "Authorization": f"Bearer {self.access_token(self.other_owner)}",
+        }
+        session_id = uuid.uuid4()
+
+        heartbeat = client.post(
+            f"/reports/{intake.id}/review-presence",
+            headers=headers,
+            json={"session_id": str(session_id)},
+        )
+        queue = client.get("/reports/pending-review", headers=headers)
+
+        self.assertEqual(heartbeat.status_code, 200, heartbeat.text)
+        self.assertEqual(
+            heartbeat.json()["reviewers"],
+            [{"user_id": str(self.other_owner.id), "full_name": "Other Owner"}],
+        )
+        self.assertEqual(
+            queue.json()["items"][0]["reviewers"],
+            [{"user_id": str(self.other_owner.id), "full_name": "Other Owner"}],
+        )
+
+        presence_record = self.db.query(ReportReviewPresence).one()
+        presence_record.last_seen_at = datetime.now(timezone.utc) - timedelta(seconds=60)
+        self.db.commit()
+        expired_queue = client.get("/reports/pending-review", headers=headers)
+        self.assertEqual(expired_queue.json()["items"][0]["reviewers"], [])
+
+        cleared = client.delete(
+            f"/reports/{intake.id}/review-presence/{session_id}",
+            headers=headers,
+        )
+        refreshed_queue = client.get("/reports/pending-review", headers=headers)
+
+        self.assertEqual(cleared.status_code, 204)
+        self.assertEqual(refreshed_queue.json()["items"][0]["reviewers"], [])
 
     def test_admin_can_manage_users_without_owner_wildcard(self):
         payload = self.set_non_owner_role("admin")
 
         manage_users = require_lab_permission("manage_users")
-        self.assertIs(manage_users(str(self.lab.id), self.db, payload), payload)
+        self.assertIs(
+            manage_users(self.permission_request(), str(self.lab.id), self.db, payload),
+            payload,
+        )
 
         owner_only = require_lab_permission("owner")
         with self.assertRaises(HTTPException) as raised:
-            owner_only(str(self.lab.id), self.db, payload)
+            owner_only(self.permission_request(), str(self.lab.id), self.db, payload)
 
         self.assertEqual(raised.exception.status_code, 403)
 
@@ -979,9 +1468,39 @@ class LabAuthorizationTests(unittest.TestCase):
         payload = SimpleNamespace(sub=str(self.other_owner.id))
 
         with self.assertRaises(HTTPException) as raised:
-            checker(str(self.lab.id), self.db, payload)
+            checker(self.permission_request(), str(self.lab.id), self.db, payload)
 
         self.assertEqual(raised.exception.status_code, 403)
+
+    def test_auth_context_distinguishes_lab_owner_from_platform_admin_label(self):
+        self.owner.is_platform_admin = True
+        self.db.commit()
+
+        owner_context = _build_token_response(self.db, self.owner)["user"]
+
+        self.assertEqual(owner_context["role"], "Platform Admin")
+        self.assertEqual(owner_context["lab_role"], "owner")
+        self.assertTrue(owner_context["is_lab_owner"])
+        self.assertEqual(owner_context["permissions"], ["*"])
+
+        self.set_non_owner_role("admin")
+        admin_context = _build_token_response(self.db, self.other_owner)["user"]
+        self.assertEqual(admin_context["lab_role"], "admin")
+        self.assertFalse(admin_context["is_lab_owner"])
+        self.assertIn("read_lab_settings", admin_context["permissions"])
+
+        self.db.query(LabMembership).filter(
+            LabMembership.user_id == self.other_owner.id,
+            LabMembership.lab_id == self.lab.id,
+        ).update({"permissions": ["owner"]})
+        self.db.commit()
+        forged_owner_context = _build_token_response(
+            self.db,
+            self.other_owner,
+        )["user"]
+        self.assertEqual(forged_owner_context["lab_role"], "staff")
+        self.assertFalse(forged_owner_context["is_lab_owner"])
+        self.assertNotIn("*", forged_owner_context["permissions"])
 
     def test_lab_admin_can_update_settings_but_staff_cannot(self):
         self.set_non_owner_role("admin")
@@ -1057,6 +1576,73 @@ class LabAuthorizationTests(unittest.TestCase):
         self.assertEqual(listed.json(), [])
         self.assertEqual(edited.status_code, 404)
 
+    def test_doctor_permissions_allow_staff_view_and_admin_management(self):
+        self.db.add(
+            Doctor(
+                lab_id=self.lab.id,
+                name="Dr. Existing",
+                email="existing.doctor@example.com",
+                is_active=True,
+            )
+        )
+        self.db.commit()
+        self.set_non_owner_role("staff")
+        client = self.create_api_client(doctors_router)
+        headers = {
+            "Authorization": f"Bearer {self.access_token(self.other_owner)}",
+            "X-Lab-ID": str(self.lab.id),
+        }
+        doctor = self.db.query(Doctor).filter_by(
+            lab_id=self.lab.id,
+            email="existing.doctor@example.com",
+        ).one()
+        payload = {"name": "Dr. New", "email": "new.doctor@example.com"}
+
+        staff_list = client.get("/doctors", headers=headers)
+        staff_create = client.post("/doctors", headers=headers, json=payload)
+        staff_update = client.patch(
+            f"/doctors/{doctor.id}",
+            headers=headers,
+            json={"name": "Unauthorized"},
+        )
+        staff_delete = client.delete(f"/doctors/{doctor.id}", headers=headers)
+        self.assertEqual(staff_list.status_code, 200, staff_list.text)
+        self.assertEqual(len(staff_list.json()), 1)
+        self.assertEqual(staff_create.status_code, 403)
+        self.assertEqual(staff_update.status_code, 403)
+        self.assertEqual(staff_delete.status_code, 403)
+
+        self.db.query(LabMembership).filter_by(
+            user_id=self.other_owner.id,
+            lab_id=self.lab.id,
+        ).update({"permissions": ["reviewer"]})
+        self.db.commit()
+        reviewer_list = client.get("/doctors", headers=headers)
+        reviewer_create = client.post(
+            "/doctors",
+            headers=headers,
+            json={"name": "Dr. Reviewer", "email": "reviewer.doctor@example.com"},
+        )
+        self.assertEqual(reviewer_list.status_code, 403, reviewer_list.text)
+        self.assertEqual(reviewer_create.status_code, 403)
+
+        self.db.query(LabMembership).filter_by(
+            user_id=self.other_owner.id,
+            lab_id=self.lab.id,
+        ).update({"permissions": ["admin"]})
+        self.db.commit()
+        admin_create = client.post("/doctors", headers=headers, json=payload)
+        self.assertEqual(admin_create.status_code, 201, admin_create.text)
+        created_id = admin_create.json()["id"]
+        admin_update = client.patch(
+            f"/doctors/{created_id}",
+            headers=headers,
+            json={"name": "Dr. Updated"},
+        )
+        self.assertEqual(admin_update.status_code, 200, admin_update.text)
+        active_delete = client.delete(f"/doctors/{created_id}", headers=headers)
+        self.assertEqual(active_delete.status_code, 409)
+
     def test_create_doctor_accepts_blank_optional_fields(self):
         self.db.query(LabMembership).filter(
             LabMembership.user_id == self.owner.id,
@@ -1085,6 +1671,56 @@ class LabAuthorizationTests(unittest.TestCase):
         self.assertIsNone(created.json()["phone"])
         self.assertIsNone(created.json()["registration_number"])
         self.assertIsNone(created.json()["clinic_name"])
+
+    def test_doctor_directory_limit_is_enforced_server_side(self):
+        from app.routers import doctors as doctors_router_module
+
+        self.db.query(LabMembership).filter(
+            LabMembership.user_id == self.owner.id,
+            LabMembership.lab_id == self.lab.id,
+        ).update({"permissions": ["manage_doctors"]})
+        self.db.commit()
+        client = self.create_api_client(doctors_router)
+        headers = {
+            "Authorization": f"Bearer {self.access_token(self.owner)}",
+            "X-Lab-ID": str(self.lab.id),
+        }
+        payload = {"name": "Dr. First", "email": "first.doctor@example.com"}
+
+        with patch.object(doctors_router_module, "MAX_DOCTORS_PER_LAB", 1):
+            first = client.post("/doctors", headers=headers, json=payload)
+            second = client.post(
+                "/doctors",
+                headers=headers,
+                json={"name": "Dr. Second", "email": "second.doctor@example.com"},
+            )
+            active_delete = client.delete(
+                f"/doctors/{first.json()['id']}",
+                headers=headers,
+            )
+            deactivated = client.patch(
+                f"/doctors/{first.json()['id']}",
+                headers=headers,
+                json={"is_active": False},
+            )
+            removed = client.delete(
+                f"/doctors/{first.json()['id']}",
+                headers=headers,
+            )
+            replacement = client.post(
+                "/doctors",
+                headers=headers,
+                json={"name": "Dr. Second", "email": "second.doctor@example.com"},
+            )
+
+        self.assertEqual(first.status_code, 201, first.text)
+        self.assertEqual(second.status_code, 409, second.text)
+        self.assertIn("limit of 1", second.json()["detail"])
+        self.assertEqual(active_delete.status_code, 409)
+        self.assertEqual(deactivated.status_code, 200, deactivated.text)
+        self.assertEqual(removed.status_code, 204)
+        self.assertEqual(replacement.status_code, 201, replacement.text)
+        self.assertEqual(self.db.query(Doctor).filter_by(lab_id=self.lab.id).count(), 1)
 
     def test_report_share_requires_released_report_and_recorded_consent(self):
         self.db.query(LabMembership).filter(
@@ -1408,6 +2044,17 @@ class LabAuthorizationTests(unittest.TestCase):
         self.assertEqual(data["metrics"]["active_queue"], 1)
         self.assertEqual(data["top_tests"][0]["name"], "Complete Blood Count")
         self.assertEqual(len(data["daily_activity"]), 7)
+
+        self.set_non_owner_role("admin")
+        denied = client.get(
+            "/intakes/analytics",
+            params={"period_days": 7},
+            headers={
+                "Authorization": f"Bearer {self.access_token(self.other_owner)}",
+                "X-Lab-ID": str(self.lab.id),
+            },
+        )
+        self.assertEqual(denied.status_code, 403, denied.text)
 
     def test_released_report_qr_verification_detects_result_changes(self):
         _, report = self.create_approved_report(None, "ACC-VERIFY-QR")

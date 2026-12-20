@@ -14,6 +14,7 @@ from ..schemas.auth import TokenPayload
 from ..models.user import User
 from ..models.lab import Lab
 from ..models.labmembership import LabMembership, MembershipStatus
+from ..services.subscription_access import get_lab_subscription_access
 
 logger = logging.getLogger(__name__)
 
@@ -44,12 +45,8 @@ LAB_ROLE_PERMISSIONS = {
         "share_reports",
     },
     "reviewer": {
-        "read_lab_settings",
-        "view_tests",
-        "view_intakes",
+        "view_reports",
         "review_reports",
-        "view_doctors",
-        "share_reports",
     },
     "staff": {
         "view_tests",
@@ -63,8 +60,15 @@ LAB_ROLE_PERMISSIONS = {
 def expand_lab_permissions(permissions: list[str] | None) -> set[str]:
     """Expand named lab roles into their allowed actions."""
     effective_permissions = set(permissions or [])
+    if "owner" in effective_permissions:
+        return {"*"}
+    if "reviewer" in effective_permissions:
+        return {"view_reports", "review_reports"}
+
     for role in tuple(effective_permissions):
         effective_permissions.update(LAB_ROLE_PERMISSIONS.get(role, set()))
+    if "view_intakes" in effective_permissions:
+        effective_permissions.add("view_reports")
     return effective_permissions
 
 
@@ -193,6 +197,7 @@ def get_current_active_user(
 def require_lab_permission(required_permission: str) -> Callable:
     """Validates permissions for the user's active default lab, never a caller-selected tenant."""
     def permission_checker(
+        request: Request,
         x_lab_id: Optional[str] = Header(default=None),
         db: Session = Depends(get_db),
         token_payload: TokenPayload = Depends(get_current_token_payload)
@@ -227,7 +232,12 @@ def require_lab_permission(required_permission: str) -> Callable:
                 )
 
         stmt = (
-            select(LabMembership, Lab.owner_id)
+            select(
+                LabMembership,
+                Lab.owner_id,
+                Lab.trial_started_at,
+                Lab.trial_ends_at,
+            )
             .join(Lab, Lab.id == LabMembership.lab_id)
             .where(
                 LabMembership.user_id == user_uuid,
@@ -247,7 +257,7 @@ def require_lab_permission(required_permission: str) -> Callable:
                 },
             )
         
-        membership, lab_owner_id = membership_row
+        membership, lab_owner_id, trial_started_at, trial_ends_at = membership_row
         user_permissions = expand_lab_permissions(membership.permissions)
         is_owner = membership.user_id == lab_owner_id
         if not is_owner:
@@ -259,6 +269,38 @@ def require_lab_permission(required_permission: str) -> Callable:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Missing required permission: '{required_permission}'."
             )
+
+        route_path = getattr(request.scope.get("route"), "path", "")
+        is_read_only_housekeeping = (
+            request.method == "POST"
+            and route_path.rstrip("/").endswith("/reports/{intake_id}/review-presence")
+        )
+        is_lab_deletion = (
+            request.method == "DELETE"
+            and route_path.rstrip("/").endswith("/labs/{lab_id}")
+        )
+        if (
+            request.method in {"POST", "PUT", "PATCH", "DELETE"}
+            and not is_read_only_housekeeping
+            and not is_lab_deletion
+        ):
+            access = get_lab_subscription_access(
+                db,
+                user.default_lab_id,
+                trial_started_at,
+                trial_ends_at,
+            )
+            if not access.can_write:
+                raise HTTPException(
+                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                    detail={
+                        "error_code": "SUBSCRIPTION_REQUIRED",
+                        "message": (
+                            "This LabSpace is read-only. An active subscription is "
+                            "required to make changes."
+                        ),
+                    },
+                )
 
         return token_payload
 

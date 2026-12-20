@@ -18,7 +18,10 @@ import { useAuthStore } from "@/store/useAuthStore";
 
 export const IntakeActionsMenu = memo(({ data, actions }: { data: IntakeRecord; actions: IntakeActions }) => {
   const isOpen = actions.isMenuOpen?.(data.id) ?? false;
-  const canCollectPayments = useAuthStore((state) => state.hasPermission("manage_intakes"));
+  const canViewIntakes = useAuthStore((state) => state.hasPermission("view_intakes"));
+  const canManageIntakes = useAuthStore((state) => state.hasPermission("manage_intakes"));
+  const canReviewReports = useAuthStore((state) => state.hasPermission("review_reports"));
+  const canReleaseReports = useAuthStore((state) => state.hasPermission("release_reports"));
   const nextStage: Partial<Record<IntakeRecord["status"], { status: IntakeRecord["status"]; label: string }>> = {
     registered: { status: "sample_collected", label: "Mark sample collected" },
     sample_collected: { status: "sample_received", label: "Receive specimen" },
@@ -26,8 +29,11 @@ export const IntakeActionsMenu = memo(({ data, actions }: { data: IntakeRecord; 
     sample_rejected: { status: "sample_collected", label: "Collect replacement sample" },
   };
   const advance = nextStage[data.status];
-  const canReject = ["sample_collected", "sample_received", "processing"].includes(data.status);
+  const canReject =
+    canManageIntakes &&
+    ["sample_collected", "sample_received", "processing"].includes(data.status);
   const canCancel =
+    canManageIntakes &&
     data.status !== "completed" &&
     data.status !== "cancelled" &&
     !data.report_released_at;
@@ -54,7 +60,7 @@ export const IntakeActionsMenu = memo(({ data, actions }: { data: IntakeRecord; 
         <div className="absolute left-0 right-auto lg:left-auto lg:right-0 top-full mt-2 w-48 bg-white/95 backdrop-blur-xl rounded-xl border border-slate-200/80 shadow-[0_10px_40px_-10px_rgba(0,0,0,0.15)] ring-1 ring-black/5 p-1 z-[100] animate-in fade-in zoom-in-95 duration-100 origin-top-right">
           
           <div className="flex flex-col">
-            {data.status == "completed" && (
+            {canViewIntakes && data.status == "completed" && (
             <button 
               onClick={() => { actions.toggleMenu?.(data.id); actions.view?.(data.id); }}
               className="w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold text-slate-600 hover:text-teal-700 hover:bg-teal-50/70 rounded-md transition-colors outline-none"
@@ -64,7 +70,7 @@ export const IntakeActionsMenu = memo(({ data, actions }: { data: IntakeRecord; 
             </button>
             )}
 
-            {advance && (
+            {canManageIntakes && advance && (
               <button
                 onClick={() => {
                   actions.toggleMenu?.(data.id);
@@ -77,7 +83,7 @@ export const IntakeActionsMenu = memo(({ data, actions }: { data: IntakeRecord; 
               </button>
             )}
 
-            {(data.status == "registered" || data.status == "processing") && (
+            {canManageIntakes && (data.status == "registered" || data.status == "processing") && (
             <button 
               onClick={() => { actions.toggleMenu?.(data.id); actions.edit?.(data); }}
               className="w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold text-slate-600 hover:text-teal-700 hover:bg-teal-50/70 rounded-md transition-colors outline-none"
@@ -87,15 +93,27 @@ export const IntakeActionsMenu = memo(({ data, actions }: { data: IntakeRecord; 
             </button>
             )}
 
-            {["processing", "verification", "ready"].includes(data.status) && (
+            {canViewIntakes && ["processing", "verification", "ready"].includes(data.status) && (
             <button 
               onClick={() => { actions.toggleMenu?.(data.id); actions.view?.(data.id); }}
               className="w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold text-slate-600 hover:text-teal-700 hover:bg-teal-50/70 rounded-md transition-colors outline-none"
             >
               <FilePenLine size={14} strokeWidth={2.5} />
               {data.status === "ready"
-                ? data.report_released_at ? "View Report" : "View / Release Report"
-                : data.status === "verification" ? "Verify Report" : "Prepare Report"}
+                ? data.report_released_at
+                  ? "View Report"
+                  : canReleaseReports
+                    ? "View / Release Report"
+                    : "View Report"
+                : data.status === "verification"
+                  ? canReviewReports
+                    ? "Review Report"
+                    : canManageIntakes
+                      ? "Prepare Report"
+                      : "View Report"
+                  : canManageIntakes
+                    ? "Prepare Report"
+                    : "View Report"}
             </button>
             )}
 
@@ -128,7 +146,7 @@ export const IntakeActionsMenu = memo(({ data, actions }: { data: IntakeRecord; 
               </>
             )}
 
-            {canCollectPayments && data.status !== "completed" && data.status !== "cancelled" && data.balance_due > 0 && (
+            {canManageIntakes && data.status !== "completed" && data.status !== "cancelled" && data.balance_due > 0 && (
               <button 
                 onClick={() => { actions.toggleMenu?.(data.id); actions.collectBalance?.(data); }}
                 className="w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-semibold text-slate-600 hover:text-teal-700 hover:bg-teal-50/70 rounded-md transition-colors outline-none"

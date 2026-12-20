@@ -5,7 +5,7 @@ export type MembershipStatus = "PENDING" | "ACTIVE" | "SUSPENDED";
 
 export interface TeamMember {
   id: string;
-  user_id: string;
+  user_id: string | null;
   email: string;
   full_name: string;
   role: LabRole | "restricted";
@@ -42,7 +42,12 @@ export const teamService = {
   inviteMember: async (
     labId: string,
     payload: { email: string; role: Exclude<LabRole, "owner"> },
-  ): Promise<{ message: string; expires_in_minutes: number }> => {
+  ): Promise<{
+    message: string;
+    expires_in_minutes: number;
+    team_member_limit: number;
+    team_members_used: number;
+  }> => {
     const response = await api.post(`${staffPath(labId)}/invite`, payload);
     return response.data;
   },
@@ -69,6 +74,10 @@ export const teamService = {
 
   removeMember: async (labId: string, userId: string): Promise<void> => {
     await api.delete(`${staffPath(labId)}/${userId}`);
+  },
+
+  revokeInvitation: async (labId: string, invitationId: string): Promise<void> => {
+    await api.delete(`${staffPath(labId)}/invitation/${invitationId}`);
   },
 
   getAudit: async (labId: string): Promise<LabAccessEvent[]> => {

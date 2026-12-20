@@ -20,9 +20,11 @@ from ..schemas.subscriptions import (
     CouponQuoteRequest,
     CouponQuoteResponse,
     PlanResponse,
+    SubscriptionAccessResponse,
     SubscriptionRequest,
     SubscriptionResponse,
 )
+from ..services.subscription_access import get_lab_subscription_access
 
 router = APIRouter(prefix="/billing", tags=["Subscriptions"])
 CENT = Decimal("0.01")
@@ -118,6 +120,19 @@ def list_plans(db: Session = Depends(get_db)):
         .where(SubscriptionPlan.is_active.is_(True))
         .order_by(SubscriptionPlan.monthly_price, SubscriptionPlan.name)
     ).scalars().all()
+
+
+@router.get("/access", response_model=SubscriptionAccessResponse)
+def get_my_subscription_access(
+    db: Session = Depends(get_db),
+    lab: Lab = Depends(verify_lab_access),
+):
+    return get_lab_subscription_access(
+        db,
+        lab.id,
+        lab.trial_started_at,
+        lab.trial_ends_at,
+    )
 
 
 @router.post("/quote", response_model=CouponQuoteResponse)

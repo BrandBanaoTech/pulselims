@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import Column, String, Text, Integer, Date, Boolean, DateTime, ForeignKey, UniqueConstraint, Index, JSON, Uuid, Enum, Numeric
 # from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
@@ -29,6 +30,16 @@ class Lab(Base):
     director_signature_url = Column(String(1024), nullable=True)
 
     is_active = Column(Boolean, default=True, nullable=False)
+    trial_started_at = Column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    trial_ends_at = Column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=lambda: datetime.now(timezone.utc) + timedelta(days=14),
+    )
     owner_id = Column(
         Uuid(as_uuid=True), 
         ForeignKey("users.id", ondelete="RESTRICT", use_alter=True, name="fk_lab_owner_id"), 

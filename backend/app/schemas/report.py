@@ -22,3 +22,7 @@ class ReportDraftUpdate(BaseModel):
         if len(keys) != len(set(keys)):
             raise ValueError("A parameter can only appear once per report.")
         return self
+
+
+class ReportReviewPresenceInput(BaseModel):
+    session_id: UUID

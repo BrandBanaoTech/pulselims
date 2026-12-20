@@ -147,10 +147,55 @@ export interface CreatedReportShare {
   whatsapp_message: string;
 }
 
+export interface ActiveReportReviewer {
+  user_id: string;
+  full_name: string;
+}
+
+export interface PendingReportReview {
+  report_id: string;
+  intake_id: string;
+  accession_number: string;
+  patient_name: string;
+  patient_age: number;
+  patient_gender: string;
+  pending_since: string;
+  reviewers: ActiveReportReviewer[];
+}
+
+export interface PendingReviewQueue {
+  items: PendingReportReview[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 export const reportService = {
+  getPendingReviews: async (offset = 0): Promise<PendingReviewQueue> => {
+    const response = await api.get<PendingReviewQueue>("/reports/pending-review", {
+      params: { limit: 50, offset },
+    });
+    return response.data;
+  },
+
   getReport: async (intakeId: string): Promise<ReportRecord> => {
     const response = await api.get<ReportRecord>(`/reports/${intakeId}`);
     return response.data;
+  },
+
+  heartbeatReviewPresence: async (
+    intakeId: string,
+    sessionId: string,
+  ): Promise<{ reviewers: ActiveReportReviewer[] }> => {
+    const response = await api.post<{ reviewers: ActiveReportReviewer[] }>(
+      `/reports/${intakeId}/review-presence`,
+      { session_id: sessionId },
+    );
+    return response.data;
+  },
+
+  leaveReviewPresence: async (intakeId: string, sessionId: string): Promise<void> => {
+    await api.delete(`/reports/${intakeId}/review-presence/${sessionId}`);
   },
 
   saveDraft: async (intakeId: string, payload: ReportDraftPayload): Promise<ReportRecord> => {

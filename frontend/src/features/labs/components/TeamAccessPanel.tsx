@@ -19,11 +19,12 @@ const roleLabels: Record<string, string> = {
   staff: "Lab staff",
   restricted: "Restricted legacy role",
 };
+const DEFAULT_TEAM_MEMBER_LIMIT = 25;
 
 const roleDescriptions: Record<string, string> = {
-  staff: "Manage intake work and view the lab test catalogue.",
-  reviewer: "Review and approve reports; view lab work without managing users.",
-  admin: "Manage LabSpace settings and staff access. Only the owner can assign admins.",
+  staff: "Manage intake records; view the test catalogue and referring doctors.",
+  reviewer: "Review pending reports only. Reviewers cannot access intake queues, the archive, test catalogue, referring doctors, or settings.",
+  admin: "Manage users, settings, tests, doctors, and intakes; review, approve, release, and share reports. Only the owner can assign Admin.",
 };
 
 function errorMessage(error: unknown): string {
@@ -41,9 +42,11 @@ function eventLabel(event: LabAccessEvent): string {
   const actor = event.actor_name ? `${event.actor_name}: ` : "";
   switch (event.action) {
     case "invitation.sent":
-      return `${actor}invited ${event.target_name ?? "a team member"} as ${event.details.role ?? "staff"}`;
+      return `${actor}invited ${event.target_name ?? event.details.email ?? "a team member"} as ${event.details.role ?? "staff"}`;
     case "invitation.accepted":
       return `${actor}${event.target_name ?? "A team member"} accepted an invitation`;
+    case "invitation.revoked":
+      return `${actor}revoked the invitation for ${event.details.email ?? "a team member"}`;
     case "invitation.delivery_failed":
       return `${actor}invitation delivery failed for ${event.target_name ?? "a team member"}`;
     case "membership.updated": {
@@ -84,6 +87,7 @@ export function TeamAccessPanel({
   const [role, setRole] = useState<Exclude<LabRole, "owner">>("staff");
   const [isLoading, setIsLoading] = useState(true);
   const [isInviting, setIsInviting] = useState(false);
+  const [teamMemberLimit, setTeamMemberLimit] = useState(DEFAULT_TEAM_MEMBER_LIMIT);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,6 +96,7 @@ export function TeamAccessPanel({
       const [nextMembers, nextEvents] = await fetchTeam(labId);
       setMembers(nextMembers);
       setEvents(nextEvents);
+      setTeamMemberLimit(DEFAULT_TEAM_MEMBER_LIMIT);
       setError(null);
     } catch (loadError) {
       setError(errorMessage(loadError));
@@ -107,6 +112,7 @@ export function TeamAccessPanel({
         if (!active) return;
         setMembers(nextMembers);
         setEvents(nextEvents);
+        setTeamMemberLimit(DEFAULT_TEAM_MEMBER_LIMIT);
         setError(null);
       })
       .catch((loadError: unknown) => {
@@ -126,6 +132,7 @@ export function TeamAccessPanel({
     setIsInviting(true);
     try {
       const result = await teamService.inviteMember(labId, { email: email.trim(), role });
+      setTeamMemberLimit(result.team_member_limit);
       setEmail("");
       await loadTeam();
       toast.success("Invitation sent", result.message);
@@ -140,6 +147,7 @@ export function TeamAccessPanel({
     member: TeamMember,
     nextRole: Exclude<LabRole, "owner">,
   ) => {
+    if (!member.user_id) return;
     setError(null);
     setBusyUserId(member.user_id);
     try {
@@ -153,6 +161,7 @@ export function TeamAccessPanel({
   };
 
   const handleStatusChange = async (member: TeamMember) => {
+    if (!member.user_id) return;
     const nextStatus = member.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
     setError(null);
     setBusyUserId(member.user_id);
@@ -169,7 +178,7 @@ export function TeamAccessPanel({
   const handleResend = async (member: TeamMember) => {
     if (member.role === "owner" || member.role === "restricted") return;
     setError(null);
-    setBusyUserId(member.user_id);
+    setBusyUserId(member.user_id ?? member.id);
     try {
       await teamService.inviteMember(labId, { email: member.email, role: member.role });
       await loadTeam();
@@ -182,11 +191,19 @@ export function TeamAccessPanel({
 
   const handleRemove = async (member: TeamMember) => {
     if (member.user_id === currentUserId || member.role === "owner") return;
-    if (!window.confirm(`Remove ${member.full_name} from this laboratory?`)) return;
+    const target = member.user_id ? member.full_name : member.email;
+    const message = member.user_id
+      ? `Remove ${target} from this laboratory?`
+      : `Revoke the invitation for ${target}?`;
+    if (!window.confirm(message)) return;
     setError(null);
-    setBusyUserId(member.user_id);
+    setBusyUserId(member.user_id ?? member.id);
     try {
-      await teamService.removeMember(labId, member.user_id);
+      if (member.user_id) {
+        await teamService.removeMember(labId, member.user_id);
+      } else {
+        await teamService.revokeInvitation(labId, member.id);
+      }
       await loadTeam();
     } catch (removeError) {
       setError(errorMessage(removeError));
@@ -194,6 +211,9 @@ export function TeamAccessPanel({
       setBusyUserId(null);
     }
   };
+
+  const teamMembersUsed = members.filter((member) => member.role !== "owner").length;
+  const teamIsFull = teamMembersUsed >= teamMemberLimit;
 
   return (
     <section className="space-y-6 animate-in fade-in duration-300">
@@ -212,8 +232,8 @@ export function TeamAccessPanel({
           <div>
             <h3 className="font-bold text-slate-900">Invite a team member</h3>
             <p className="mt-1 text-xs text-slate-500">
-              The invitation expires after 15 minutes. New members set a password and
-              verify their email before receiving access.
+              Invitations expire after 15 minutes. Accounts are created only when a new
+              recipient accepts; existing members can accept to join this LabSpace.
             </p>
           </div>
         </div>
@@ -243,15 +263,18 @@ export function TeamAccessPanel({
           </select>
           <button
             type="submit"
-            disabled={isInviting || !email.trim()}
+            disabled={isInviting || !email.trim() || teamIsFull}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isInviting ? <HeartPulse className="animate-pulse" size={16} aria-hidden="true" /> : <MailPlus size={16} />}
-            Send invite
+            {teamIsFull ? "Team full" : "Send invite"}
           </button>
         </form>
         <p className="mt-2 text-xs text-slate-500" aria-live="polite">
           {roleDescriptions[role]}
+        </p>
+        <p className="mt-2 text-xs font-medium text-slate-500" aria-live="polite">
+          {teamMembersUsed} of {teamMemberLimit} team member seats used (owner not counted).
         </p>
       </div>
 
@@ -265,7 +288,9 @@ export function TeamAccessPanel({
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
           <div>
             <h3 className="font-bold text-slate-900">LabSpace members</h3>
-            <p className="mt-1 text-xs text-slate-500">{members.length} people</p>
+            <p className="mt-1 text-xs text-slate-500">
+              {teamMembersUsed} of {teamMemberLimit} team members
+            </p>
           </div>
           <button
             type="button"
@@ -302,7 +327,7 @@ export function TeamAccessPanel({
                   const isSelf = member.user_id === currentUserId;
                   const isProtected = member.role === "owner" || isSelf;
                   const canManageMember = isOwner || member.role !== "admin";
-                  const isBusy = busyUserId === member.user_id;
+                  const isBusy = busyUserId === (member.user_id ?? member.id);
                   return (
                     <tr key={member.id}>
                       <td className="px-5 py-4">
@@ -310,10 +335,12 @@ export function TeamAccessPanel({
                         <div className="mt-0.5 text-xs text-slate-500">{member.email}</div>
                       </td>
                       <td className="px-5 py-4">
-                        {isProtected ? (
+                        {isProtected || !member.user_id ? (
                           <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-                            <Shield size={14} className="text-teal-700" />
-                            {roleLabels[member.role] ?? member.role}
+                            {member.user_id && <Shield size={14} className="text-teal-700" />}
+                            {member.user_id
+                              ? roleLabels[member.role] ?? member.role
+                              : `${roleLabels[member.role] ?? member.role} invitation`}
                           </span>
                         ) : (
                           <select
@@ -376,7 +403,9 @@ export function TeamAccessPanel({
                               type="button"
                               onClick={() => void handleRemove(member)}
                               disabled={isBusy}
-                              aria-label={`Remove ${member.full_name}`}
+                              aria-label={member.user_id
+                                ? `Remove ${member.full_name}`
+                                : `Revoke invitation for ${member.email}`}
                               className="rounded-lg p-2 text-red-600 hover:bg-red-50 disabled:opacity-50"
                             >
                               <UserMinus size={16} />

@@ -1,19 +1,17 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { 
   Building2, Users, ShieldAlert, AlertCircle, Trash2, Lock,
-  FlaskConical,
-  FileText,
-  Stethoscope,
+  FileText, FlaskConical, Stethoscope,
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { labService, LabResponse } from "@/features/labs/api/lab.service";
 import { LabProfileTab } from "@/features/labs/components/LabProfileTab";
-import { TestDictionaryTab } from "@/features/labs/components/TestDictionaryTab";
 import { TeamAccessPanel } from "@/features/labs/components/TeamAccessPanel";
 import ReportTemplateTab from "@/features/labs/components/ReportTemplatesTab";
+import { TestDictionaryTab } from "@/features/labs/components/TestDictionaryTab";
 import { DoctorsPanel } from "@/features/labs/components/DoctorsPanel";
 
 type SettingsTab = "profile" | "report" | "team" | "tests" | "doctors" | "danger";
@@ -21,19 +19,35 @@ type SettingsTab = "profile" | "report" | "team" | "tests" | "doctors" | "danger
 const NAVIGATION_TABS = [
   { id: "profile", label: "Labspace Profile", icon: Building2, isDanger: false },
   { id: "report", label: "Report Templates", icon: FileText, isDanger: false },
-  { id: "tests", label: "Test Dictionary", icon: FlaskConical, isDanger: false },
   { id: "team", label: "Team & Access", icon: Users, isDanger: false },
+  { id: "tests", label: "Test Dictionary", icon: FlaskConical, isDanger: false },
   { id: "doctors", label: "Referring Doctors", icon: Stethoscope, isDanger: false },
   { id: "danger", label: "Danger Zone", icon: ShieldAlert, isDanger: true },
 ];
 
 export default function SettingsPage() {
+  return (
+    <Suspense fallback={<div className="min-h-64 animate-pulse rounded-2xl bg-white" />}>
+      <SettingsContent />
+    </Suspense>
+  );
+}
+
+function SettingsContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { activeLab, user, hasPermission } = useAuthStore();
-  const isOwner = user?.role.toLowerCase() === "owner";
-  const canManageTeam = isOwner || hasPermission("manage_users");
-  const canManageDoctors = isOwner || hasPermission("manage_doctors");
-  const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
+  const requestedTab = searchParams.get("tab");
+  const activeTab = NAVIGATION_TABS.some((tab) => tab.id === requestedTab)
+    ? requestedTab as SettingsTab
+    : "profile";
+  const isLabAdmin =
+    user?.lab_role === "admin" || user?.role === "Admin";
+  const isSettingsRole =
+    isLabAdmin
+    || user?.lab_role === "owner"
+    || user?.is_lab_owner === true
+    || user?.role === "Owner";
   
   const [labResult, setLabResult] = useState<{
     labId: string;
@@ -41,10 +55,39 @@ export default function SettingsPage() {
   } | null>(null);
   const labData = labResult?.labId === activeLab ? labResult.data : null;
   const isLoading = Boolean(activeLab) && labResult?.labId !== activeLab;
+  const isOwner = Boolean(user && labData?.owner_id === user.id);
+  const canReadSettings =
+    isOwner || (isLabAdmin && hasPermission("read_lab_settings"));
+  const canManageSettings =
+    isOwner || (isLabAdmin && hasPermission("update_lab_settings"));
+  const canManageTeam =
+    isOwner || (isLabAdmin && hasPermission("manage_users"));
+  const canViewTests = canReadSettings && hasPermission("view_tests");
+  const canManageTests = isOwner || (isLabAdmin && hasPermission("manage_tests"));
+  const canViewDoctors = canReadSettings && hasPermission("view_doctors");
+  const canManageDoctors =
+    isOwner || (isLabAdmin && hasPermission("manage_doctors"));
+  const visibleTabs = NAVIGATION_TABS.filter((tab) => {
+    switch (tab.id) {
+      case "profile":
+      case "report":
+        return canReadSettings;
+      case "team":
+        return canManageTeam;
+      case "tests":
+        return canViewTests;
+      case "doctors":
+        return canViewDoctors;
+      case "danger":
+        return isOwner;
+    }
+  });
+  const fallbackTab = (visibleTabs[0]?.id as SettingsTab | undefined) ?? "profile";
+  const displayedTab = visibleTabs.some((tab) => tab.id === activeTab) ? activeTab : fallbackTab;
 
   // Securely fetch lab context
   useEffect(() => {
-    if (!activeLab) return;
+    if (!activeLab || !isSettingsRole) return;
     
     let isMounted = true;
     
@@ -58,7 +101,19 @@ export default function SettingsPage() {
       });
 
     return () => { isMounted = false; };
-  }, [activeLab]);
+  }, [activeLab, isSettingsRole]);
+
+  if (!isSettingsRole) {
+    return (
+      <div className="mx-auto mt-12 max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+        <Lock className="mx-auto text-slate-400" size={28} aria-hidden="true" />
+        <h1 className="mt-4 text-lg font-bold text-slate-900">Settings access required</h1>
+        <p className="mt-2 text-sm text-slate-600">
+          Settings are available only to LabSpace owners and administrators.
+        </p>
+      </div>
+    );
+  }
 
   // ==========================================
   // SKELETON LOADING UI (Zero Layout Shift)
@@ -143,17 +198,19 @@ export default function SettingsPage() {
       {/* 2. MINIMALIST TAB NAVIGATION (Vercel Style) */}
       <div className="sticky top-0 z-30 pt-2 pb-4 bg-[#F8FAFC]/90 backdrop-blur-xl border-b border-slate-200/80 mb-6">
         <nav className="grid grid-cols-2 gap-x-4 sm:flex sm:flex-wrap sm:items-center sm:gap-x-6">
-          {NAVIGATION_TABS.filter((tab) => (
-            (tab.id !== "team" || canManageTeam)
-            && (tab.id !== "doctors" || canManageDoctors)
-          )).map((tab) => {
-            const isActive = activeTab === tab.id;
+          {visibleTabs.map((tab) => {
+            const isActive = displayedTab === tab.id;
             const Icon = tab.icon;
 
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id as SettingsTab)}
+                onClick={() => {
+                  router.replace(
+                    tab.id === "profile" ? "/settings" : `/settings?tab=${tab.id}`,
+                    { scroll: false },
+                  );
+                }}
                 className={`flex items-center gap-2 pb-3 text-sm font-bold border-b-2 whitespace-nowrap transition-all duration-300 outline-none ${
                   isActive 
                     ? tab.isDanger 
@@ -191,9 +248,11 @@ export default function SettingsPage() {
       <main className="flex-1 min-w-0 pb-32">
         
         {/* PROFILE TAB */}
-        {activeTab === "profile" && <LabProfileTab labData={labData} />}
+        {displayedTab === "profile" && canReadSettings && (
+          <LabProfileTab labData={labData} canManage={canManageSettings} />
+        )}
         
-        {activeTab === "team" && canManageTeam && user && (
+        {displayedTab === "team" && canManageTeam && user && (
           <TeamAccessPanel
             labId={labData.id}
             currentUserId={user.id}
@@ -201,16 +260,21 @@ export default function SettingsPage() {
           />
         )}
 
-        {activeTab === "doctors" && canManageDoctors && <DoctorsPanel />}
-
         {/* REPORT TEMPLATES TAB */}
-        {activeTab === "report" && <ReportTemplateTab labData={labData} />}
+        {displayedTab === "report" && canReadSettings && (
+          <ReportTemplateTab labData={labData} canManage={canManageSettings} />
+        )}
 
-        {/* TEST DICTIONARY TAB */}
-        {activeTab === "tests" && <TestDictionaryTab />}
+        {displayedTab === "tests" && canViewTests && (
+          <TestDictionaryTab canManage={canManageTests} />
+        )}
+
+        {displayedTab === "doctors" && canViewDoctors && (
+          <DoctorsPanel canManage={canManageDoctors} />
+        )}
 
         {/* DANGER ZONE TAB (Premium Locked State) */}
-        {activeTab === "danger" && (
+        {displayedTab === "danger" && isOwner && (
           <div className="animate-in fade-in zoom-in-95 duration-300">
             <div className="bg-white rounded-3xl border border-red-200 overflow-hidden shadow-sm relative">
               {/* Danger Pattern Strip */}

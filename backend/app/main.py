@@ -137,6 +137,7 @@ app.include_router(reports.router, prefix=f"{settings.API_V1_STR}", tags=["Repor
 app.include_router(reports.PORTAL_ROUTER, prefix=f"{settings.API_V1_STR}")
 app.include_router(doctors.router, prefix=f"{settings.API_V1_STR}")
 app.include_router(membership.router, prefix=f"{settings.API_V1_STR}", tags=["Staff Management"])
+app.include_router(membership.invitations_router, prefix=f"{settings.API_V1_STR}")
 app.include_router(user.router,  prefix=f"{settings.API_V1_STR}", tags=["Users"])
 app.include_router(adminui.router, tags=["Admin UI"])
 app.include_router(billing.router, prefix=settings.API_V1_STR, tags=["Subscriptions"])

@@ -13,12 +13,14 @@ from app.core.config import settings
 from app.core.security import create_access_token
 from app.main import app
 from app.models import Lab, LabSubscription, PlatformBillingAudit, SubscriptionCoupon, SubscriptionPlan, User
+from app.models.labmembership import LabMembership, MembershipStatus
 from app.models.intake import Intake, SpecimenEvent
 from app.models.labaccessaudit import LabAccessAuditLog
 from app.models.lab import LabTest
 from app.models.report import LabReport, LabTestParameterOverride, ReportVersionEvent
 from app.models.testdictionary import DepartmentEnum, MasterCatalogParameter, SampleTypeEnum
 from app.routers.billing import _quote
+from app.services.subscription_access import get_lab_subscription_access
 from app.schemas.intake import GenderEnum, IntakeStatusEnum, PriorityEnum
 from app.routers.platform_admin import _require_platform_admin
 from fastapi.testclient import TestClient
@@ -116,6 +118,108 @@ class SubscriptionBillingTests(unittest.TestCase):
             _quote(self.session, self.plan, "monthly", self.coupon.code)
 
         self.assertEqual(raised.exception.status_code, 400)
+
+    def test_subscription_access_transitions_from_trial_to_paid_to_read_only(self):
+        now = datetime.now(timezone.utc)
+        owner = User(
+            email="trial-owner@example.com",
+            full_name="Trial Owner",
+            hashed_password="unused",
+            is_active=True,
+            is_verified=True,
+        )
+        self.session.add(owner)
+        self.session.flush()
+        lab = Lab(
+            name="Trial Lab",
+            support_email="trial@example.test",
+            contact_phone="+15555550199",
+            timezone="UTC",
+            address={"street_1": "1 Road", "city": "Mumbai", "state": "MH", "postal_code": "400001", "country": "India"},
+            owner_id=owner.id,
+            trial_started_at=now - timedelta(days=2),
+            trial_ends_at=now + timedelta(days=12),
+        )
+        self.session.add(lab)
+        self.session.flush()
+        owner.default_lab_id = lab.id
+        self.session.add(
+            LabMembership(
+                user_id=owner.id,
+                lab_id=lab.id,
+                status=MembershipStatus.ACTIVE,
+                permissions=["owner"],
+            )
+        )
+        self.session.commit()
+
+        trial_access = get_lab_subscription_access(
+            self.session,
+            lab.id,
+            lab.trial_started_at,
+            lab.trial_ends_at,
+            now=now,
+        )
+        self.assertEqual(trial_access.access_status, "trialing")
+        self.assertTrue(trial_access.can_write)
+        self.assertEqual(trial_access.trial_days_remaining, 12)
+
+        def override_get_db():
+            yield self.session
+
+        app.dependency_overrides[get_db] = override_get_db
+        token = create_access_token(
+            subject=owner.id,
+            email=owner.email,
+            mobile="",
+            token_version=owner.token_version,
+        )
+        response = TestClient(app).get(
+            "/api/v1/billing/access",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "X-Lab-ID": str(lab.id),
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["access_status"], "trialing")
+
+        subscription = LabSubscription(
+            lab_id=lab.id,
+            plan_id=self.plan.id,
+            requested_by_id=owner.id,
+            status="active",
+            payment_status="paid",
+            billing_interval="monthly",
+            list_price=Decimal("1000.00"),
+            discount_amount=Decimal("0.00"),
+            amount_due=Decimal("1000.00"),
+            period_start=now - timedelta(days=1),
+            period_end=now + timedelta(days=29),
+        )
+        self.session.add(subscription)
+        self.session.commit()
+        paid_access = get_lab_subscription_access(
+            self.session,
+            lab.id,
+            lab.trial_started_at,
+            lab.trial_ends_at,
+            now=now,
+        )
+        self.assertEqual(paid_access.access_status, "active")
+        self.assertTrue(paid_access.can_write)
+
+        subscription.period_end = now - timedelta(seconds=1)
+        self.session.commit()
+        expired_access = get_lab_subscription_access(
+            self.session,
+            lab.id,
+            now - timedelta(days=20),
+            now - timedelta(days=6),
+            now=now,
+        )
+        self.assertEqual(expired_access.access_status, "read_only")
+        self.assertFalse(expired_access.can_write)
 
     def test_platform_billing_admin_endpoints_require_bearer_authentication(self):
         def override_get_db():

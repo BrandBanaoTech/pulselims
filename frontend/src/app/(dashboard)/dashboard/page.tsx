@@ -14,6 +14,7 @@ import {
   Download,
   FlaskConical,
   HeartPulse,
+  LockKeyhole,
   Printer,
   RefreshCw,
   Users,
@@ -49,6 +50,7 @@ const csvCell = (value: string | number) =>
 
 export default function DashboardOverviewPage() {
   const labName = useAuthStore((state) => state.user?.default_lab?.trim()) || "Diagnostic Hub";
+  const canViewAnalytics = useAuthStore((state) => state.hasPermission("owner"));
   const [period, setPeriod] = useState<Period>(30);
   const [analytics, setAnalytics] = useState<DashboardAnalytics | null>(null);
   const [error, setError] = useState("");
@@ -56,6 +58,7 @@ export default function DashboardOverviewPage() {
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
+    if (!canViewAnalytics) return;
     let active = true;
     dashboardService.getAnalytics(period)
       .then((data) => {
@@ -70,7 +73,7 @@ export default function DashboardOverviewPage() {
     return () => {
       active = false;
     };
-  }, [period, refreshKey]);
+  }, [period, refreshKey, canViewAnalytics]);
 
   const metric = analytics?.metrics;
   const maxActivity = Math.max(
@@ -132,6 +135,18 @@ export default function DashboardOverviewPage() {
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+
+  if (!canViewAnalytics) {
+    return (
+      <div className="mx-auto mt-12 max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+        <LockKeyhole className="mx-auto text-slate-400" size={28} aria-hidden="true" />
+        <h1 className="mt-4 text-lg font-bold text-slate-900">Lab owner access required</h1>
+        <p className="mt-2 text-sm text-slate-600">
+          Lab Analytics is available only to the LabSpace owner.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div aria-busy={isLoading} className="mx-auto w-full max-w-7xl space-y-4 pb-10">

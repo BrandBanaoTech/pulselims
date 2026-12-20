@@ -11,11 +11,13 @@ from urllib.parse import urlencode
 import anyio
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from ..api.deps import require_lab_permission
+from ..api.deps import expand_lab_permissions, require_lab_permission
 from ..core.config import settings
 from ..core.database import get_db
 from ..core.rate_limit import limiter
@@ -23,13 +25,15 @@ from ..models.doctor import Doctor
 from ..models.intake import Intake
 from ..models.lab import Lab, LabTest
 from ..models.report import LabReport, LabReportResult, ReportVersionEvent
+from ..models.report_review_presence import ReportReviewPresence
+from ..models.labmembership import LabMembership, MembershipStatus
 from ..models.patientportal import PatientPortalAccessSession, PatientPortalChallenge
 from ..models.reportshare import ReportReviewNote, ReportShare
 from ..models.testdictionary import MasterCatalogParameter, MasterCatalogTest
 from ..models.user import User
 from ..schemas.auth import TokenPayload
 from ..schemas.intake import IntakeStatusEnum
-from ..schemas.report import ReportDraftUpdate
+from ..schemas.report import ReportDraftUpdate, ReportReviewPresenceInput
 from ..schemas.report_sharing import (
     CreateReportShare,
     CreateReportShareResponse,
@@ -56,6 +60,7 @@ SHARE_TOKEN_TTL_MINUTES = 15
 PATIENT_PORTAL_OTP_TTL_MINUTES = 10
 PATIENT_PORTAL_OTP_ATTEMPT_LIMIT = 5
 PATIENT_PORTAL_SESSION_TTL_MINUTES = 30
+REVIEW_PRESENCE_TTL_SECONDS = 45
 
 
 def _secret_hash(value: str) -> str:
@@ -493,6 +498,108 @@ def _serialize_report(lab, intake, tests, report):
     }
 
 
+def _has_full_intake_access(db: Session, user_id: uuid.UUID, lab_id: uuid.UUID) -> bool:
+    membership = db.execute(
+        select(LabMembership.permissions, Lab.owner_id)
+        .join(Lab, Lab.id == LabMembership.lab_id)
+        .where(
+            LabMembership.user_id == user_id,
+            LabMembership.lab_id == lab_id,
+            LabMembership.status == MembershipStatus.ACTIVE,
+            Lab.is_active.is_(True),
+        )
+    ).first()
+    if not membership:
+        return False
+    if membership.owner_id == user_id:
+        return True
+
+    permissions = expand_lab_permissions(membership.permissions)
+    permissions.discard("*")
+    permissions.discard("owner")
+    return "view_intakes" in permissions
+
+
+def _active_reviewers(
+    db: Session,
+    lab_id: uuid.UUID,
+    report_ids: list[uuid.UUID],
+) -> dict[str, list[dict[str, str]]]:
+    if not report_ids:
+        return {}
+
+    cutoff = datetime.now(timezone.utc) - timedelta(
+        seconds=REVIEW_PRESENCE_TTL_SECONDS
+    )
+    rows = db.execute(
+        select(
+            ReportReviewPresence.report_id,
+            User.id,
+            User.full_name,
+            LabMembership.permissions,
+            Lab.owner_id,
+        )
+        .join(User, User.id == ReportReviewPresence.user_id)
+        .join(
+            LabMembership,
+            (LabMembership.user_id == User.id)
+            & (LabMembership.lab_id == ReportReviewPresence.lab_id),
+        )
+        .join(Lab, Lab.id == ReportReviewPresence.lab_id)
+        .where(
+            ReportReviewPresence.lab_id == lab_id,
+            ReportReviewPresence.report_id.in_(report_ids),
+            ReportReviewPresence.last_seen_at >= cutoff,
+            LabMembership.status == MembershipStatus.ACTIVE,
+        )
+        .order_by(User.full_name)
+    ).all()
+
+    reviewers_by_report: dict[str, dict[str, str]] = {}
+    for report_id, user_id, full_name, permissions, lab_owner_id in rows:
+        if (
+            user_id != lab_owner_id
+            and "review_reports" not in expand_lab_permissions(permissions)
+        ):
+            continue
+        reviewers_by_report.setdefault(str(report_id), {})[str(user_id)] = full_name
+    return {
+        report_id: [
+            {"user_id": user_id, "full_name": full_name}
+            for user_id, full_name in reviewers.items()
+        ]
+        for report_id, reviewers in reviewers_by_report.items()
+    }
+
+
+def _pending_report_id(
+    db: Session,
+    lab_id: uuid.UUID,
+    intake_id: uuid.UUID,
+) -> uuid.UUID | None:
+    latest_version = (
+        select(func.max(LabReport.version_number))
+        .where(LabReport.intake_id == Intake.id)
+        .correlate(Intake)
+        .scalar_subquery()
+    )
+    return db.execute(
+        select(LabReport.id)
+        .join(Intake, Intake.id == LabReport.intake_id)
+        .where(
+            LabReport.lab_id == lab_id,
+            LabReport.intake_id == intake_id,
+            LabReport.version_number == latest_version,
+            LabReport.status == "draft",
+            Intake.lab_id == lab_id,
+            Intake.is_deleted.is_(False),
+            Intake.status.notin_(
+                [IntakeStatusEnum.COMPLETED, IntakeStatusEnum.CANCELLED]
+            ),
+        )
+    ).scalar_one_or_none()
+
+
 def _calculate_flag(
     result_value: str,
     value_type: str,
@@ -626,17 +733,210 @@ def _ensure_intake_not_archived(intake):
         )
 
 
+@router.get("/pending-review")
+def list_pending_report_reviews(
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    token: TokenPayload = Depends(require_lab_permission("review_reports")),
+):
+    user_id = uuid.UUID(token.sub)
+    lab_id = db.execute(
+        select(User.default_lab_id).where(User.id == user_id)
+    ).scalar_one_or_none()
+    if not lab_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No active laboratory workspace is assigned.",
+        )
+
+    latest_version = (
+        select(func.max(LabReport.version_number))
+        .where(LabReport.intake_id == Intake.id)
+        .correlate(Intake)
+        .scalar_subquery()
+    )
+    pending_filters = (
+        LabReport.lab_id == lab_id,
+        LabReport.version_number == latest_version,
+        LabReport.status == "draft",
+        Intake.lab_id == lab_id,
+        Intake.is_deleted.is_(False),
+        Intake.status.notin_(
+            [IntakeStatusEnum.COMPLETED, IntakeStatusEnum.CANCELLED]
+        ),
+    )
+    pending_rows = db.execute(
+        select(LabReport, Intake)
+        .join(Intake, Intake.id == LabReport.intake_id)
+        .where(*pending_filters)
+        .order_by(LabReport.updated_at.asc(), LabReport.created_at.asc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    total = db.execute(
+        select(func.count(LabReport.id))
+        .join(Intake, Intake.id == LabReport.intake_id)
+        .where(*pending_filters)
+    ).scalar_one()
+    reviewers = _active_reviewers(
+        db,
+        lab_id,
+        [report.id for report, _ in pending_rows],
+    )
+
+    return {
+        "items": [
+            {
+                "report_id": str(report.id),
+                "intake_id": str(intake.id),
+                "accession_number": intake.accession_number,
+                "patient_name": intake.patient_name,
+                "patient_age": intake.patient_age,
+                "patient_gender": intake.patient_gender.value,
+                "pending_since": (
+                    report.updated_at or report.created_at
+                ).isoformat(),
+                "reviewers": reviewers.get(str(report.id), []),
+            }
+            for report, intake in pending_rows
+        ],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@router.post("/{intake_id}/review-presence")
+def heartbeat_report_review_presence(
+    intake_id: uuid.UUID,
+    payload: ReportReviewPresenceInput,
+    db: Session = Depends(get_db),
+    token: TokenPayload = Depends(require_lab_permission("review_reports")),
+):
+    user_id = uuid.UUID(token.sub)
+    lab_id = db.execute(
+        select(User.default_lab_id).where(User.id == user_id)
+    ).scalar_one_or_none()
+    if not lab_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No active laboratory workspace is assigned.",
+        )
+
+    report_id = _pending_report_id(db, lab_id, intake_id)
+    if not report_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Pending report not found.",
+        )
+
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(seconds=REVIEW_PRESENCE_TTL_SECONDS)
+    db.execute(
+        delete(ReportReviewPresence).where(
+            ReportReviewPresence.lab_id == lab_id,
+            ReportReviewPresence.last_seen_at < cutoff,
+        )
+    )
+    values = {
+        "id": uuid.uuid4(),
+        "lab_id": lab_id,
+        "report_id": report_id,
+        "user_id": user_id,
+        "session_id": payload.session_id,
+        "last_seen_at": now,
+    }
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        statement = (
+            postgresql_insert(ReportReviewPresence)
+            .values(**values)
+            .on_conflict_do_update(
+                constraint="uq_report_review_presence_session",
+                set_={"last_seen_at": now},
+            )
+        )
+    elif dialect == "sqlite":
+        statement = (
+            sqlite_insert(ReportReviewPresence)
+            .values(**values)
+            .on_conflict_do_update(
+                index_elements=["report_id", "user_id", "session_id"],
+                set_={"last_seen_at": now},
+            )
+        )
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Live reviewer presence is unavailable for this database.",
+        )
+    db.execute(statement)
+    db.commit()
+    return {
+        "reviewers": _active_reviewers(db, lab_id, [report_id]).get(
+            str(report_id),
+            [],
+        )
+    }
+
+
+@router.delete(
+    "/{intake_id}/review-presence/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def clear_report_review_presence(
+    intake_id: uuid.UUID,
+    session_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    token: TokenPayload = Depends(require_lab_permission("review_reports")),
+):
+    user_id = uuid.UUID(token.sub)
+    lab_id = db.execute(
+        select(User.default_lab_id).where(User.id == user_id)
+    ).scalar_one_or_none()
+    if not lab_id:
+        return None
+
+    report_ids = select(LabReport.id).where(
+        LabReport.lab_id == lab_id,
+        LabReport.intake_id == intake_id,
+    )
+    db.execute(
+        delete(ReportReviewPresence).where(
+            ReportReviewPresence.lab_id == lab_id,
+            ReportReviewPresence.report_id.in_(report_ids),
+            ReportReviewPresence.user_id == user_id,
+            ReportReviewPresence.session_id == session_id,
+        )
+    )
+    db.commit()
+    return None
+
+
 @router.get("/{intake_id}")
 def get_report(
     intake_id: uuid.UUID,
     db: Session = Depends(get_db),
-    token: TokenPayload = Depends(require_lab_permission("view_intakes")),
+    token: TokenPayload = Depends(require_lab_permission("view_reports")),
 ):
+    user_id = uuid.UUID(token.sub)
     _, lab, intake, tests, report = _get_report_context(
         intake_id,
-        uuid.UUID(token.sub),
+        user_id,
         db,
     )
+    if not _has_full_intake_access(db, user_id, lab.id):
+        if (
+            not report
+            or report.status != "draft"
+            or intake.status
+            in {IntakeStatusEnum.COMPLETED, IntakeStatusEnum.CANCELLED}
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Pending report not found.",
+            )
     if intake.status == IntakeStatusEnum.CANCELLED:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -785,9 +1085,10 @@ def review_report(
     db: Session = Depends(get_db),
     token: TokenPayload = Depends(require_lab_permission("review_reports")),
 ):
+    user_id = uuid.UUID(token.sub)
     user, lab, intake, tests, report = _get_report_context(
         intake_id,
-        uuid.UUID(token.sub),
+        user_id,
         db,
         lock_report=True,
     )
@@ -796,6 +1097,11 @@ def review_report(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Save a report draft before submitting it for review.",
+        )
+    if not _has_full_intake_access(db, user_id, lab.id) and report.status != "draft":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Pending report not found.",
         )
     if intake.status == IntakeStatusEnum.CANCELLED:
         raise HTTPException(
@@ -824,6 +1130,12 @@ def review_report(
             "report_submitted_for_verification",
         )
     _record_report_event(report, user, "reviewed")
+    db.execute(
+        delete(ReportReviewPresence).where(
+            ReportReviewPresence.lab_id == lab.id,
+            ReportReviewPresence.report_id == report.id,
+        )
+    )
     try:
         db.commit()
         db.refresh(report)

@@ -3,9 +3,10 @@ import { ReportTemplates } from "@/features/templates/components/ReportTemplateS
 
 interface ReportTemplateTabProps {
   labData: LabResponse;
+  canManage: boolean;
 }
 
-export default function ReportTemplateTab({ labData }: ReportTemplateTabProps) {
+export default function ReportTemplateTab({ labData, canManage }: ReportTemplateTabProps) {
     // Header: logo, name, address, mobile, email
     // const lablogo = labData?.logo_url || "";
     // const labName = labData?.name || "PulseLIMS";
@@ -19,7 +20,7 @@ export default function ReportTemplateTab({ labData }: ReportTemplateTabProps) {
 
   return (
     <div>
-      <ReportTemplates key={labData.id} labData={labData} />
+      <ReportTemplates key={labData.id} labData={labData} canManage={canManage} />
         {/* <ReportTemplate labData={labData} /> */}
         {/* Header */}
         {/* {lablogo}

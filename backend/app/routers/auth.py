@@ -64,7 +64,7 @@ def _login_otp_target(email: str, password_hash: str) -> str:
 
 def _build_token_response(db: Session, user: User) -> dict:
     membership_query = (
-        select(LabMembership)
+        select(LabMembership, Lab.owner_id)
         .join(Lab, Lab.id == LabMembership.lab_id)
         .where(
             LabMembership.user_id == user.id,
@@ -73,11 +73,13 @@ def _build_token_response(db: Session, user: User) -> dict:
         )
         .order_by(LabMembership.created_at)
     )
-    memberships = db.execute(membership_query).scalars().all()
-    membership = next(
-        (item for item in memberships if item.lab_id == user.default_lab_id),
-        memberships[0] if memberships else None,
+    membership_rows = db.execute(membership_query).all()
+    membership_row = next(
+        (row for row in membership_rows if row[0].lab_id == user.default_lab_id),
+        membership_rows[0] if membership_rows else None,
     )
+    membership = membership_row[0] if membership_row else None
+    lab_owner_id = membership_row[1] if membership_row else None
 
     if membership and user.default_lab_id != membership.lab_id:
         user.default_lab_id = membership.lab_id
@@ -85,12 +87,18 @@ def _build_token_response(db: Session, user: User) -> dict:
         db.refresh(user)
 
     raw_permissions = list(membership.permissions or []) if membership else []
-    permissions = sorted(expand_lab_permissions(raw_permissions))
-    is_owner = "*" in permissions
+    is_owner = bool(membership and lab_owner_id == user.id)
+    effective_permissions = expand_lab_permissions(raw_permissions)
+    if is_owner:
+        effective_permissions = {"*"}
+    else:
+        effective_permissions.discard("*")
+        effective_permissions.discard("owner")
+    permissions = sorted(effective_permissions)
     is_admin = "admin" in raw_permissions or any(
-        permission in permissions for permission in ("manage_users", "manage_lab_settings")
+        permission in permissions for permission in ("manage_users", "update_lab_settings")
     )
-    is_reviewer = "reviewer" in raw_permissions or "approve_reports" in permissions
+    is_reviewer = "reviewer" in raw_permissions or "review_reports" in permissions
     if user.is_platform_admin:
         role = "Platform Admin"
     elif is_owner:
@@ -104,6 +112,17 @@ def _build_token_response(db: Session, user: User) -> dict:
     else:
         role = "User"
 
+    if is_owner:
+        lab_role = "owner"
+    elif is_admin:
+        lab_role = "admin"
+    elif is_reviewer:
+        lab_role = "reviewer"
+    elif membership:
+        lab_role = "staff"
+    else:
+        lab_role = "user"
+
     user_data = {
         "id": user.id,
         "email": user.email,
@@ -112,6 +131,8 @@ def _build_token_response(db: Session, user: User) -> dict:
         "default_lab": membership.lab.name if membership else None,
         "default_lab_id": membership.lab_id if membership else None,
         "role": role,
+        "lab_role": lab_role,
+        "is_lab_owner": is_owner,
         "permissions": permissions,
         "is_active": user.is_active,
         "is_verified": user.is_verified,

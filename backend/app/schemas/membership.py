@@ -41,7 +41,7 @@ class StaffUpdate(BaseModel):
 
 class StaffResponse(BaseModel):
     id: UUID4
-    user_id: UUID4
+    user_id: Optional[UUID4] = None
     email: EmailStr
     full_name: str
     role: str
@@ -55,10 +55,27 @@ class StaffResponse(BaseModel):
 class StaffInviteResponse(BaseModel):
     message: str
     expires_in_minutes: int
+    team_member_limit: int
+    team_members_used: int
 
 
 class StaffInvitationAcceptResponse(BaseModel):
     message: str
+
+
+class MyInvitationResponse(BaseModel):
+    id: UUID4
+    lab_id: UUID4
+    lab_name: str
+    role: LabRole
+    created_at: datetime
+    expires_at: datetime
+
+
+class MyInvitationAcceptResponse(BaseModel):
+    message: str
+    lab_id: UUID4
+    lab_name: str
 
 
 class LabAccessAuditResponse(BaseModel):

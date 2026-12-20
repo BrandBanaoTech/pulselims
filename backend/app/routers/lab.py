@@ -1,8 +1,10 @@
+import logging
 import uuid
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from sqlalchemy.exc import IntegrityError, DataError
+from sqlalchemy.exc import IntegrityError, DataError, SQLAlchemyError
 
 # Adjust imports to match your project structure
 from ..core.database import get_db
@@ -15,6 +17,7 @@ from ..models.lab import Lab
 from ..models.labmembership import LabMembership
 
 router = APIRouter(prefix="/labs")
+logger = logging.getLogger(__name__)
 
 
 # ==========================================
@@ -30,6 +33,18 @@ def create_lab(
     Creates a new Lab Tenant.
     Enforces a strict 1:1 owner constraint and grants 'owner' rights atomically.
     """
+    current_user = db.execute(
+        select(User)
+        .where(User.id == current_user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalars().first()
+    if not current_user or not current_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your account is no longer available.",
+        )
+
     existing_membership = db.execute(
         select(LabMembership.id).where(
             LabMembership.user_id == current_user.id,
@@ -53,6 +68,7 @@ def create_lab(
         )
 
     # 1. Construct the Lab record
+    trial_started_at = datetime.now(timezone.utc)
     new_lab = Lab(
         name=lab_in.name,
         license_number=lab_in.license_number,
@@ -61,6 +77,8 @@ def create_lab(
         timezone=lab_in.timezone,
         address=lab_in.address.model_dump(), 
         owner_id=current_user.id,
+        trial_started_at=trial_started_at,
+        trial_ends_at=trial_started_at + timedelta(days=14),
         # Brand assets can be added later via PUT/PATCH
         logo_url=str(lab_in.logo_url) if lab_in.logo_url else None,
         website=str(lab_in.website) if lab_in.website else None,
@@ -71,32 +89,32 @@ def create_lab(
     )
     
     db.add(new_lab)
-    
-    # db.flush() executes the SQL to generate new_lab.id, but does NOT commit yet.
-    db.flush() 
-
-    # 2. Create the strict Membership Mapping (Tenant-Scoped RBAC)
-    membership = LabMembership(
-        user_id=current_user.id,
-        lab_id=new_lab.id,
-        status="ACTIVE",
-        permissions=["owner"] # 'owner' acts as a wildcard for all other permissions
-    )
-    
-    db.add(membership)
-
-    current_user.default_lab_id = new_lab.id
-    
-    # 3. Commit both atomically
     try:
+        db.flush()
+        db.add(
+            LabMembership(
+                user_id=current_user.id,
+                lab_id=new_lab.id,
+                status="ACTIVE",
+                permissions=["owner"],
+            )
+        )
+        current_user.default_lab_id = new_lab.id
         db.commit()
         db.refresh(new_lab)
-    except Exception:
+    except IntegrityError as exc:
         db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Your account already has an active laboratory workspace.",
+        ) from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Could not provision a laboratory workspace.")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An error occurred while provisioning your laboratory. Please try again."
-        )
+        ) from exc
     
     return new_lab
 

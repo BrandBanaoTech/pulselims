@@ -109,3 +109,16 @@ class SubscriptionResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class SubscriptionAccessResponse(BaseModel):
+    access_status: Literal["trialing", "active", "read_only"]
+    can_write: bool
+    reason: str
+    trial_started_at: datetime | None
+    trial_ends_at: datetime | None
+    trial_days_remaining: int | None
+    subscription_status: str | None
+    payment_status: str | None
+    plan_name: str | None
+    period_end: datetime | None

@@ -14,6 +14,7 @@ from app.models.authchallenge import AuthOTPChallenge
 from app.models.lab import Lab, LabTest
 from app.models.intake import Intake
 from app.models.labmembership import LabMembership
+from app.models.labinvitation import LabInvitation
 from app.models.labaccessaudit import LabAccessAuditLog
 from app.models.reportshare import ReportShare, ReportReviewNote
 from app.models.doctor import Doctor
