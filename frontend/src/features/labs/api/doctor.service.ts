@@ -40,4 +40,8 @@ export const doctorService = {
     const response = await api.patch<DoctorRecord>(`/doctors/${doctorId}`, payload);
     return response.data;
   },
+
+  remove: async (doctorId: string): Promise<void> => {
+    await api.delete(`/doctors/${doctorId}`);
+  },
 };

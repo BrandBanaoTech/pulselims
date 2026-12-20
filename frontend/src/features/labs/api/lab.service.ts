@@ -30,6 +30,15 @@ export interface LabResponse {
   updated_at?: string;
 }
 
+export interface LabInvitation {
+  id: string;
+  lab_id: string;
+  lab_name: string;
+  role: "admin" | "reviewer" | "staff";
+  created_at: string;
+  expires_at: string;
+}
+
 export const labService = {
   // Existing methods (createLab, etc.) should stay here
   
@@ -42,6 +51,20 @@ export const labService = {
   // Fetches all labs the current user has access to.
   getMyWorkspaces: async (): Promise<LabResponse[]> => {
     const response = await api.get<LabResponse[]>('/labs'); // Adjust endpoint if needed
+    return response.data;
+  },
+
+  getMyInvitations: async (): Promise<LabInvitation[]> => {
+    const response = await api.get<LabInvitation[]>("/invitations");
+    return response.data;
+  },
+
+  acceptMyInvitation: async (
+    invitationId: string,
+  ): Promise<{ message: string; lab_id: string; lab_name: string }> => {
+    const response = await api.post<{ message: string; lab_id: string; lab_name: string }>(
+      `/invitations/${invitationId}/accept`,
+    );
     return response.data;
   },
 

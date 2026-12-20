@@ -1,38 +1,38 @@
 "use client";
 
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { authService } from "@/features/auth/api/auth.service";
 
+const ROLE_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const { token, _hasHydrated } = useAuthStore();
+  const { token, _hasHydrated, setAuth } = useAuthStore();
+  const isAuthenticated = Boolean(token);
+
+  const refreshAuthContext = useCallback(async () => {
+    const authBeforeRequest = useAuthStore.getState();
+    if (!authBeforeRequest.token) return;
+
+    try {
+      const response = await authService.refreshToken();
+      const currentAuth = useAuthStore.getState();
+      if (currentAuth.token !== authBeforeRequest.token) return;
+      setAuth(response.access_token, currentAuth.activeLab, response.user);
+    } catch (error) {
+      console.error("Could not refresh the signed-in user's role permissions.", error);
+    }
+  }, [setAuth]);
 
   useEffect(() => {
-    if (!_hasHydrated || !token) return;
+    if (!_hasHydrated || !isAuthenticated) return;
 
-    // 🛡️ ENTERPRISE TTL CACHE: Check sessionStorage
-    const lastVerified = sessionStorage.getItem("lims_last_verified");
-    const now = Date.now();
-    const TEN_MINUTES = 10 * 60 * 1000;
-
-    // If verified within the last 10 minutes, skip the network call entirely!
-    if (lastVerified && now - Number(lastVerified) < TEN_MINUTES) {
-      return;
-    }
-
-    const verifyDatabaseStatus = async () => {
-      try {
-        await authService.verifySession();
-        // Stamp current time so we don't spam the backend
-        sessionStorage.setItem("lims_last_verified", now.toString());
-      } catch (error) {
-        // If user/lab is deleted, our global Axios interceptor (axios.ts) 
-        // will automatically catch the 401/403, clear Zustand, and redirect.
-      }
-    };
-
-    verifyDatabaseStatus();
-  }, [_hasHydrated, token]);
+    void refreshAuthContext();
+    const refreshTimer = window.setInterval(() => {
+      void refreshAuthContext();
+    }, ROLE_REFRESH_INTERVAL_MS);
+    return () => window.clearInterval(refreshTimer);
+  }, [_hasHydrated, isAuthenticated, refreshAuthContext]);
 
   return <>{children}</>;
 }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { AxiosError } from "axios";
 import { createPortal } from "react-dom";
-import { CheckCircle2, Copy, ExternalLink, HeartPulse, Printer, Save, Send, ShieldCheck, Share2, X } from "lucide-react";
+import { CheckCircle2, Copy, ExternalLink, HeartPulse, Printer, Save, Send, ShieldCheck, Share2, UsersRound, X } from "lucide-react";
 import ReportLayout from "@/features/reports/components/Layout/Report";
 import Intake from "@/features/reports/components/Intake";
 import Results from "@/features/reports/components/Results";
@@ -13,6 +13,7 @@ import {
   ReportDraftPayload,
   ReportRecord,
   ReportShare,
+  ActiveReportReviewer,
   reportService,
 } from "@/features/reports/api/report.services";
 import { normalizeReportTemplateSettings } from "@/features/templates/reportTemplates";
@@ -34,10 +35,19 @@ export default function ReportPage() {
   const activeLab = useAuthStore((state) => state.activeLab);
   const canEditReports = useAuthStore((state) => state.hasPermission("manage_intakes"));
   const canReviewReports = useAuthStore((state) => state.hasPermission("review_reports"));
+  const canViewIntakes = useAuthStore((state) => state.hasPermission("view_intakes"));
+  const user = useAuthStore((state) => state.user);
+  const isReviewOnly =
+    user?.role === "Reviewer" || (canReviewReports && !canViewIntakes);
   const canApproveReports = useAuthStore((state) => state.hasPermission("approve_reports"));
   const canReleaseReports = useAuthStore((state) => state.hasPermission("release_reports"));
   const canShareReports = useAuthStore((state) => state.hasPermission("share_reports"));
   const [report, setReport] = useState<ReportRecord | null>(null);
+  const [presence, setPresence] = useState<{
+    intakeId: string;
+    reviewers: ActiveReportReviewer[];
+    error: string;
+  } | null>(null);
   const [loadedRequestKey, setLoadedRequestKey] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
@@ -60,7 +70,8 @@ export default function ReportPage() {
   const [shareError, setShareError] = useState("");
   const [isSharing, setIsSharing] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
-  const shareDialogVisible = shareDialogOpen || searchParams.get("share") === "1";
+  const shareDialogVisible =
+    canShareReports && (shareDialogOpen || searchParams.get("share") === "1");
   const [shareChannel, setShareChannel] = useState<"email" | "whatsapp" | "copy">("email");
   const [shareDelivery, setShareDelivery] = useState<{
     url: string;
@@ -93,6 +104,78 @@ export default function ReportPage() {
       active = false;
     };
   }, [intakeId, activeLab]);
+
+  useEffect(() => {
+    if (
+      !intakeId
+      || !activeLab
+      || !canReviewReports
+      || report?.status !== "draft"
+      || ["completed", "cancelled"].includes(report.intake.intake_status)
+    ) {
+      return;
+    }
+
+    let active = true;
+    let heartbeatTimer: number | undefined;
+    const sessionId = crypto.randomUUID();
+    const heartbeat = async () => {
+      try {
+        const presenceResponse = await reportService.heartbeatReviewPresence(intakeId, sessionId);
+        if (active) {
+          setPresence({
+            intakeId,
+            reviewers: presenceResponse.reviewers,
+            error: "",
+          });
+        }
+      } catch (error) {
+        if (error instanceof AxiosError && error.response?.status === 404) {
+          active = false;
+          if (isReviewOnly) {
+            router.replace("/intakes");
+          } else {
+            try {
+              setReport(await reportService.getReport(intakeId));
+            } catch (refreshError) {
+              setErrorMessage(getErrorMessage(refreshError));
+            }
+          }
+          return;
+        }
+
+        if (active) {
+          setPresence({
+            intakeId,
+            reviewers: [],
+            error: "Live reviewer status is temporarily unavailable.",
+          });
+          console.error("Could not update report review presence.", error);
+        }
+      } finally {
+        if (active) {
+          heartbeatTimer = window.setTimeout(() => void heartbeat(), 15_000);
+        }
+      }
+    };
+
+    void heartbeat();
+    return () => {
+      active = false;
+      if (heartbeatTimer) window.clearTimeout(heartbeatTimer);
+      void reportService.leaveReviewPresence(intakeId, sessionId).catch((error: unknown) => {
+        console.warn("Report review presence will expire automatically.", error);
+      });
+    };
+  }, [
+    activeLab,
+    canReviewReports,
+    intakeId,
+    isReviewOnly,
+    report?.intake.intake_status,
+    report?.status,
+    router,
+  ]);
 
   const closeShareDialog = useCallback(() => {
     setShareDialogOpen(false);
@@ -200,6 +283,10 @@ export default function ReportPage() {
       })()}?text=${encodeURIComponent(shareDelivery.message)}`
     : null;
   const selectedDoctor = doctors.find((doctor) => doctor.id === doctorId);
+  const activeReviewers =
+    presence && presence.intakeId === intakeId ? presence.reviewers : [];
+  const presenceError =
+    presence && presence.intakeId === intakeId ? presence.error : "";
 
   const buildDraftPayload = useCallback((currentReport: ReportRecord): ReportDraftPayload => ({
     clinical_notes: currentReport.clinical_notes,
@@ -273,7 +360,12 @@ export default function ReportPage() {
         const saved = await saveDraft(report);
         if (!saved) return;
       }
-      setReport(await reportService.review(intakeId));
+      const reviewed = await reportService.review(intakeId);
+      if (isReviewOnly) {
+        router.replace("/intakes");
+      } else {
+        setReport(reviewed);
+      }
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     } finally {
@@ -386,10 +478,14 @@ export default function ReportPage() {
           <strong>Clinical history:</strong> {report.intake.clinical_notes}
         </p>
       )}
-      <Results groups={report.groups} disabled={!isDraft || isArchived} onResultChange={handleResultChange} />
+      <Results
+        groups={report.groups}
+        disabled={!isDraft || isArchived || !canEditReports}
+        onResultChange={handleResultChange}
+      />
       <label className="mt-5 block break-inside-avoid text-xs font-semibold text-slate-800">
         Laboratory interpretation / remarks
-        {!isDraft || isArchived ? (
+        {!isDraft || isArchived || !canEditReports ? (
           <p className="mt-1 whitespace-pre-wrap font-normal">{report.clinical_notes || "—"}</p>
         ) : (
           <textarea
@@ -429,7 +525,7 @@ export default function ReportPage() {
           <div className="flex items-center gap-2">
             <h1 className="text-sm font-bold text-slate-900">Report {report.intake.accession_number} · v{report.version_number}</h1>
             <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${statusColor}`}>
-              {report.status}
+              {isDraft ? "Pending review" : report.status}
             </span>
           </div>
           <p className="mt-1 text-xs text-slate-500">
@@ -460,7 +556,7 @@ export default function ReportPage() {
               className="inline-flex items-center gap-2 rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-50"
             >
               {isTransitioning ? <HeartPulse className="h-4 w-4 animate-pulse" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" />}
-              Submit for review
+              {isReviewOnly ? "Mark as reviewed" : "Submit for review"}
             </button>
           )}
           {report.status === "reviewed" && canApproveReports && !isArchived && (
@@ -506,6 +602,25 @@ export default function ReportPage() {
         </div>
       )}
 
+      {canReviewReports && isDraft && (
+        <section className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-950 print:hidden">
+          {isReviewOnly
+            ? "Review mode is read-only. Complete the review to return this report to the queue."
+            : "Live reviewer presence for this pending report."}
+          {(activeReviewers.length > 0 || presenceError) && (
+            <div className="mt-2 flex items-center gap-2 text-xs font-semibold">
+              <UsersRound size={14} aria-hidden="true" />
+              {presenceError
+                ? presenceError
+                : `Currently reviewing: ${activeReviewers
+                    .map((reviewer) =>
+                      reviewer.user_id === user?.id ? "You" : reviewer.full_name,
+                    )
+                    .join(", ")}`}
+            </div>
+          )}
+        </section>
+      )}
       {missingResultMetadata.length > 0 && (
         <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 print:hidden">
           <p className="font-bold">Some numeric results are missing configured report details.</p>

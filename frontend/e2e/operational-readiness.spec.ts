@@ -10,30 +10,68 @@ test.beforeEach(async ({ page }) => {
   await page.route("https://**/*", (route) => route.abort());
 });
 
-async function seedAuthenticatedLab(page: Page, permissions: string[]) {
+async function seedAuthenticatedLab(
+  page: Page,
+  permissions: string[],
+  labRole: "owner" | "staff" = "staff",
+) {
+  const user = {
+    id: "00000000-0000-4000-8000-000000000004",
+    email: "operator@example.test",
+    full_name: "Browser Test Operator",
+    mobile: null,
+    default_lab: "Browser Test Laboratory",
+    default_lab_id: LAB_ID,
+    role: labRole === "owner" ? "Owner" : "Lab staff",
+    lab_role: labRole,
+    is_lab_owner: labRole === "owner",
+    permissions,
+    is_active: true,
+    is_verified: true,
+    is_platform_admin: false,
+    created_at: "2026-03-01T00:00:00Z",
+  };
+
+  await page.route(`${API}/auth/refresh`, async (route) => {
+    await route.fulfill({
+      json: {
+        access_token: "browser-test-token",
+        token_type: "bearer",
+        user,
+      },
+    });
+  });
+  await page.route(`${API}/billing/access`, async (route) => {
+    await route.fulfill({
+      json: {
+        access_status: "trialing",
+        can_write: true,
+        reason: "trial",
+        trial_started_at: "2026-03-01T00:00:00Z",
+        trial_ends_at: "2026-03-15T00:00:00Z",
+        trial_days_remaining: 14,
+        subscription_status: null,
+        payment_status: null,
+        plan_name: null,
+        period_end: null,
+      },
+    });
+  });
   await page.addInitScript(
-    ({ labId, roles }) => {
+    ({ labId, user }) => {
       localStorage.setItem(
         "lims-auth-storage",
         JSON.stringify({
           state: {
             token: "browser-test-token",
             activeLab: labId,
-            user: {
-              id: "00000000-0000-4000-8000-000000000004",
-              email: "operator@example.test",
-              full_name: "Browser Test Operator",
-              default_lab: "Browser Test Laboratory",
-              default_lab_id: labId,
-              role: "Owner",
-              permissions: roles,
-            },
+            user,
           },
           version: 0,
         }),
       );
     },
-    { labId: LAB_ID, roles: permissions },
+    { labId: LAB_ID, user },
   );
 }
 
@@ -155,7 +193,7 @@ test("password recovery requests a code and submits a strong replacement passwor
 });
 
 test("lab analytics offers aggregate CSV and print summaries", async ({ page }) => {
-  await seedAuthenticatedLab(page, ["view_intakes"]);
+  await seedAuthenticatedLab(page, ["owner", "view_intakes"], "owner");
   await mockLabWorkspace(page);
   await page.route(`${API}/intakes/analytics**`, async (route) => {
     await route.fulfill({
@@ -246,7 +284,7 @@ test("lab analytics offers aggregate CSV and print summaries", async ({ page }) 
 });
 
 test("lab guide provides local workflow help without calling an AI service", async ({ page }) => {
-  await seedAuthenticatedLab(page, ["view_intakes"]);
+  await seedAuthenticatedLab(page, ["owner", "view_intakes"], "owner");
   await mockLabWorkspace(page);
   await page.route(`${API}/intakes/analytics**`, async (route) => {
     await route.fulfill({
@@ -322,10 +360,9 @@ test("lab guide provides local workflow help without calling an AI service", asy
     "aria-current",
     "page",
   );
-  const helpLauncher = page.getByRole("button", { name: "Need Help?" });
-  await expect(helpLauncher).toHaveCSS("position", "fixed");
-  await expect(helpLauncher).toHaveCSS("right", "16px");
-  await expect(helpLauncher).toHaveCSS("bottom", "16px");
+  const workspaceSidebar = page.getByRole("complementary", { name: "Workspace navigation" });
+  const helpLauncher = workspaceSidebar.getByRole("button", { name: "Need Help?" });
+  await expect(helpLauncher).toBeVisible();
   await helpLauncher.click();
 
   const dialog = page.locator("#lab-ai-guide-panel");
@@ -352,20 +389,23 @@ test("lab guide provides local workflow help without calling an AI service", asy
   await expect(dialog).toHaveAttribute("lang", "es");
   await expect(dialog.locator("h2")).not.toHaveText("Lab Workflow Agent");
   await expect(dialog.locator("p[title]")).toHaveCSS("white-space", "nowrap");
-  await expect(
-    page.locator('button[aria-controls="lab-ai-guide-panel"]'),
-  ).not.toHaveAttribute("aria-label", "Need Help?");
+  const guideLaunchers = page.locator('button[aria-controls="lab-ai-guide-panel"]');
+  await expect(guideLaunchers).toHaveCount(2);
+  await expect(guideLaunchers.nth(0)).not.toHaveAttribute("aria-label", "Need Help?");
+  await expect(guideLaunchers.nth(1)).not.toHaveAttribute("aria-label", "Need Help?");
 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  await expect(page.locator('button[aria-controls="lab-ai-guide-panel"]')).toBeFocused();
+  await expect(
+    workspaceSidebar.locator('button[aria-controls="lab-ai-guide-panel"]'),
+  ).toBeFocused();
 });
 
 test("mobile workspace navigation is hidden until opened and closes after navigation", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await seedAuthenticatedLab(page, ["view_intakes"]);
+  await seedAuthenticatedLab(page, ["owner", "view_intakes"], "owner");
   await mockLabWorkspace(page);
   await page.route(`${API}/intakes/analytics**`, async (route) => {
     await route.fulfill({

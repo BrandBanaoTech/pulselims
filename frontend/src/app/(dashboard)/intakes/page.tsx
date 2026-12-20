@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/Button";
 import { IntakeRow, type IntakeActions } from "@/features/intake/componenets/IntakeRow";
 import { intakeApi, type SpecimenEvent } from "@/features/intake/api/intake.api";
 import { IntakeRecordSchema, type IntakeRecord } from "@/features/intake/schemas/intake.schema";
+import PendingReportReviewQueue from "@/features/reports/components/PendingReportReviewQueue";
 const NewIntakeDrawer = dynamic(() =>
   import("@/features/intake/componenets/NewIntakeDrawer").then((module) => module.NewIntakeDrawer),
 );
@@ -33,7 +34,11 @@ const SpecimenHistoryDialog = dynamic(() =>
 
 export default function IntakesPage() {
   const router = useRouter();
-  const { token } = useAuthStore();
+  const { token, user, hasPermission } = useAuthStore();
+  const isReviewOnly =
+    user?.role === "Reviewer"
+    || (hasPermission("review_reports") && !hasPermission("view_intakes"));
+  const canManageIntakes = hasPermission("manage_intakes");
 
   // ==========================================
   // 1. STATE MANAGEMENT
@@ -63,6 +68,7 @@ export default function IntakesPage() {
   // 2. API & DATA FETCHING
   // ==========================================
   const fetchIntakesQueue = useCallback(async () => {
+    if (isReviewOnly) return;
     try {
       setIsLoadingQueue(true);
       const data = await intakeApi.getAll();
@@ -75,10 +81,10 @@ export default function IntakesPage() {
     } finally {
       setIsLoadingQueue(false);
     }
-  }, []);
+  }, [isReviewOnly]);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token || isReviewOnly) return;
     let active = true;
     intakeApi.getAll()
       .then((data) => {
@@ -98,25 +104,26 @@ export default function IntakesPage() {
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, isReviewOnly]);
 
   useEffect(() => {
     const refreshAfterTabReturn = () => {
       if (document.visibilityState === "hidden") {
         wasQueueHidden.current = true;
-      } else if (wasQueueHidden.current && token) {
+      } else if (wasQueueHidden.current && token && !isReviewOnly) {
         wasQueueHidden.current = false;
         void fetchIntakesQueue();
       }
     };
     document.addEventListener("visibilitychange", refreshAfterTabReturn);
     return () => document.removeEventListener("visibilitychange", refreshAfterTabReturn);
-  }, [token, fetchIntakesQueue]);
+  }, [token, isReviewOnly, fetchIntakesQueue]);
 
   useEffect(() => {
+    if (isReviewOnly) return;
     const timer = window.setInterval(() => setCurrentTime(Date.now()), 60_000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [isReviewOnly]);
 
   // Global click-outside listener to close action menus
   useEffect(() => {
@@ -232,6 +239,10 @@ export default function IntakesPage() {
     { label: "Ready", value: "ready", count: counts.ready, color: "emerald" },
   ];
 
+  if (isReviewOnly) {
+    return <PendingReportReviewQueue />;
+  }
+
   // ==========================================
   // 5. RENDER ORCHESTRATION
   // ==========================================
@@ -256,7 +267,7 @@ export default function IntakesPage() {
         filters={filterOptions}
         activeFilter={statusFilter}
         onFilterChange={setStatusFilter}
-        action={
+        action={canManageIntakes ? (
           <Button variant="primary" icon={<Plus size={16} strokeWidth={2.5} className={'text-teal-400'} />} 
           onClick={() => {
             setEditingIntake(null); // Ensures clean form state
@@ -264,7 +275,7 @@ export default function IntakesPage() {
           }}>
              <span className="hidden sm:inline">New Intake</span>
           </Button>
-        }
+        ) : undefined}
       />
 
       {(tatAlerts.overdue > 0 || tatAlerts.dueSoon > 0) && (

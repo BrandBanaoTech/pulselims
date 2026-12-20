@@ -133,7 +133,7 @@ const getUniqueTestCode = (baseCode: string, reservedCodes: Set<string>) => {
   }
 };
 
-export function TestDictionaryTab() {
+export function TestDictionaryTab({ canManage }: { canManage: boolean }) {
   // ==========================================
   // AUTH & BRANDING STATE
   // ==========================================
@@ -384,6 +384,7 @@ export function TestDictionaryTab() {
   // SECURE CRUD OPERATIONS
   // ==========================================
   const handleSaveToDictionary = async () => {
+    if (!canManage) return;
     if (!selectedGlobalTest || !localTestCode) return;
     
     setIsSaving(true);
@@ -441,6 +442,7 @@ export function TestDictionaryTab() {
   };
 
   const toggleTestStatus = async (id: string, currentStatus: boolean) => {
+    if (!canManage) return;
     try {
       // Optimistic Update
       setLocalTests(prev => prev.map(t => t.id === id ? { ...t, is_active: !t.is_active } : t));
@@ -460,6 +462,7 @@ export function TestDictionaryTab() {
   };
 
   const duplicateTest = async (test: LabTest) => {
+    if (!canManage) return;
     try {
       const payload = {
         master_test_id: test.master_test_id,
@@ -499,6 +502,7 @@ export function TestDictionaryTab() {
 
   // Soft-Delete Implementation to comply with medical records retention laws
   const deleteTest = async (id: string) => {
+    if (!canManage) return;
     if(!window.confirm("Are you sure you want to deactivate this test code?")) return;
     try {
       // We use PUT to soft-delete (is_active = false) because billing codes shouldn't be hard deleted.
@@ -560,10 +564,12 @@ export function TestDictionaryTab() {
         <div>
           <h2 className="text-lg font-bold text-slate-900 tracking-tight">Diagnostic Dictionary</h2>
           <p className="text-sm text-slate-500 mt-1">
-            Manage your master catalogue of parameters, pricing, and clinical guidelines.
+            {canManage
+              ? "Manage your master catalogue of parameters, pricing, and clinical guidelines."
+              : "Browse the lab catalogue of tests, parameters, and clinical guidelines."}
           </p>
         </div>
-        <button
+        {canManage && <button
         onClick={() => {
           setEditingLabTestId(null);
           setFormIsActive(true);
@@ -572,7 +578,7 @@ export function TestDictionaryTab() {
           className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-lg shadow-sm transition-all active:scale-95 outline-none whitespace-nowrap"
         >
           <Plus size={16} strokeWidth={2.5} /> Add Parameter
-        </button>
+        </button>}
       </div>
 
       {/* COMMAND BAR */}
@@ -705,7 +711,7 @@ export function TestDictionaryTab() {
                     </td>
                     
                     <td className="py-4 px-4 hidden lg:table-cell align-top">
-                      <button 
+                      {canManage ? <button
                         onClick={() => toggleTestStatus(test.id, test.is_active)}
                         className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-semibold ring-1 ring-inset outline-none transition-all active:scale-95 ${
                           test.is_active ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/20 hover:bg-emerald-100' : 'bg-slate-50 text-slate-600 ring-slate-500/20 hover:bg-slate-100'
@@ -713,12 +719,16 @@ export function TestDictionaryTab() {
                       >
                         <span className={`w-1.5 h-1.5 rounded-full ${test.is_active ? 'bg-emerald-500' : 'bg-slate-400'}`}></span>
                         {test.is_active ? 'Active' : 'Inactive'}
-                      </button>
+                      </button> : (
+                        <span className={`text-xs font-semibold ${test.is_active ? "text-emerald-700" : "text-slate-500"}`}>
+                          {test.is_active ? "Active" : "Inactive"}
+                        </span>
+                      )}
                     </td>
                     
                     <td className={`py-4 px-4 text-right relative align-top ${isDropdownOpen ? 'z-50' : 'z-10'}`}>
                       <div className="flex items-center justify-end gap-1">
-                        <button 
+                        {canManage && <button
                           onClick={() => {
                             // Populate drawer form from local test properties
                             chooseGlobalTest({
@@ -743,9 +753,9 @@ export function TestDictionaryTab() {
                           title="Edit Parameter"
                         >
                           <FileEdit size={16} />
-                        </button>
+                        </button>}
                         
-                        <div className="relative">
+                        {canManage && <div className="relative">
                           <button 
                             onClick={(e) => { 
                               e.stopPropagation(); 
@@ -775,7 +785,7 @@ export function TestDictionaryTab() {
                               </button>
                             </div>
                           )}
-                        </div>
+                        </div>}
                       </div>
                     </td>
                   </tr>
@@ -789,7 +799,7 @@ export function TestDictionaryTab() {
       {/* ========================================================= */}
       {/* 4. SMART CONFIGURATION DRAWER                             */}
       {/* ========================================================= */}
-      {isDrawerOpen && (
+      {isDrawerOpen && canManage && (
         <div className="fixed inset-0 z-[100] flex justify-end">
           <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm transition-opacity duration-300 animate-in fade-in" onClick={() => setIsDrawerOpen(false)} />
           

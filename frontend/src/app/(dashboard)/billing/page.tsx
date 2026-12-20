@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/axios";
+import { useAuthStore } from "@/store/useAuthStore";
 
 type Plan = {
   id: string;
@@ -29,6 +30,7 @@ type Subscription = {
 type Quote = { list_price: string; discount_amount: string; amount_due: string; currency: string };
 
 export default function BillingPage() {
+  const canManageBilling = useAuthStore((state) => state.hasPermission("owner"));
   const [plans, setPlans] = useState<Plan[]>([]);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [selectedPlan, setSelectedPlan] = useState("");
@@ -39,24 +41,8 @@ export default function BillingPage() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(true);
 
-  const load = useCallback(async () => {
-    try {
-      const [plansResponse, subscriptionsResponse] = await Promise.all([
-        api.get<Plan[]>("/billing/plans"),
-        api.get<Subscription[]>("/billing/subscriptions"),
-      ]);
-      setPlans(plansResponse.data);
-      setSubscriptions(subscriptionsResponse.data);
-      setSelectedPlan((current) => current || plansResponse.data[0]?.id || "");
-    } catch (reason) {
-      const detail = (reason as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
-      setError(typeof detail === "string" ? detail : "Unable to load subscription details. Billing management is available to LabSpace owners.");
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-
   useEffect(() => {
+    if (!canManageBilling) return;
     let active = true;
     const fetchBilling = async () => {
       try {
@@ -78,9 +64,10 @@ export default function BillingPage() {
     };
     void fetchBilling();
     return () => { active = false; };
-  }, []);
+  }, [canManageBilling]);
 
   async function getQuote() {
+    if (!canManageBilling) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -101,18 +88,19 @@ export default function BillingPage() {
   }
 
   async function requestPlan() {
+    if (!canManageBilling) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      await api.post("/billing/subscriptions", {
+      const { data } = await api.post<Subscription>("/billing/subscriptions", {
         plan_id: selectedPlan,
         interval,
         coupon_code: couponCode.trim() || null,
       });
+      setSubscriptions((current) => [data, ...current]);
       setNotice("Subscription request recorded. Contact your PulseLIMS billing administrator for manual payment instructions; activation follows payment verification.");
       setQuote(null);
-      await load();
     } catch (reason) {
       const detail = (reason as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
       setError(typeof detail === "string" ? detail : "Unable to submit the subscription request.");
@@ -123,6 +111,19 @@ export default function BillingPage() {
 
   const outstanding = subscriptions.some((item) => ["pending_payment", "active", "past_due"].includes(item.status));
   const currentPlan = plans.find((plan) => plan.id === selectedPlan);
+
+  if (!canManageBilling) {
+    return (
+      <main className="mx-auto max-w-2xl p-6">
+        <section className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
+          <h1 className="text-xl font-bold text-slate-900">Owner access required</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Only the LabSpace owner can view or manage its billing. Contact the owner if you need subscription information.
+          </p>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 pb-16 sm:p-6 lg:p-8">

@@ -9,10 +9,12 @@ type Plan = {
   id: string;
   name: string;
   description: string;
-  monthly_price: string;
-  yearly_price: string;
+  monthly_price: string | number;
+  yearly_price: string | number;
   features: string[];
 };
+
+export type PricingPlan = Plan;
 
 function PricingContact({ role }: { role?: "alert" | "status" }) {
   const contactEmail = process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim();
@@ -34,12 +36,21 @@ function PricingContact({ role }: { role?: "alert" | "status" }) {
   );
 }
 
-export default function PricingPlans() {
-  const [plans, setPlans] = useState<Plan[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+export default function PricingPlans({
+  initialPlans,
+  canRetry,
+}: {
+  initialPlans: Plan[] | null;
+  canRetry: boolean;
+}) {
+  const [plans, setPlans] = useState<Plan[]>(initialPlans ?? []);
+  const [loading, setLoading] = useState(initialPlans === null && canRetry);
+  const [error, setError] = useState(
+    initialPlans === null && !canRetry ? "Pricing is temporarily unavailable." : "",
+  );
 
   useEffect(() => {
+    if (initialPlans !== null || !canRetry) return;
     let active = true;
     const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
     axios.get<Plan[]>(`${apiBase}/billing/plans`, { timeout: 10000 })
@@ -47,7 +58,7 @@ export default function PricingPlans() {
       .catch(() => { if (active) setError("Pricing is temporarily unavailable. Please try again later."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [canRetry, initialPlans]);
 
   return (
     <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">

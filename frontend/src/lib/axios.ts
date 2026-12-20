@@ -164,6 +164,14 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    if (status === 402 && errorCode === "SUBSCRIPTION_REQUIRED") {
+      toast.warning(
+        "Workspace is read-only",
+        "An active subscription is required to make changes.",
+      );
+      return Promise.reject(error);
+    }
+
     // ---------------------------------------------------------
     // SCENARIO 6: RATE LIMITING (429)
     // ---------------------------------------------------------

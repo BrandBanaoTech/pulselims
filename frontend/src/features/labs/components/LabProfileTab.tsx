@@ -23,9 +23,10 @@ const globalCountries = ["India", "United States", "United Kingdom", "Australia"
 
 interface LabProfileTabProps {
   labData: LabResponse;
+  canManage: boolean;
 }
 
-export function LabProfileTab({ labData }: LabProfileTabProps) {
+export function LabProfileTab({ labData, canManage }: LabProfileTabProps) {
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -111,6 +112,7 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
 
   // --- Form Submission ---
   const onSubmit = async (data: LabUpdateValues) => {
+    if (!canManage) return;
     const fullPhone = parseNationalPhoneNumber(
       data.contact_phone?.trim() || "",
       selectedPhoneCountry.country,
@@ -174,6 +176,12 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="relative animate-in fade-in duration-500 space-y-10">
+      {!canManage && (
+        <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
+          You have read-only access to LabSpace settings. Contact the lab owner or an administrator to make changes.
+        </p>
+      )}
+      <fieldset disabled={!canManage} className="contents">
       
       {apiError && (
         <div className="p-4 bg-red-50 text-red-700 text-sm font-bold rounded-2xl border border-red-200 flex items-center gap-3 shadow-sm">
@@ -472,7 +480,7 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
       {/* ============================================================== */}
       {/* FLOATING ACTION BAR (Sticky Footer)                            */}
       {/* ============================================================== */}
-      {isDirty ? (
+      {canManage && isDirty ? (
       <div className="fixed bottom-6 left-1/2 -translate-x-1/2 w-[90%] max-w-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-700/50 p-2.5 rounded-2xl shadow-2xl z-50 flex items-center justify-between transition-all duration-300">
         <div className="flex items-center gap-3 px-4">
           {saveSuccess ? (
@@ -497,6 +505,7 @@ export function LabProfileTab({ labData }: LabProfileTabProps) {
         </button>
       </div>
     )      : null}
+      </fieldset>
     </form>
   );
 }

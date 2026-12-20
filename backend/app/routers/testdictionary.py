@@ -130,7 +130,8 @@ def _is_billing_code_conflict(error: exc.IntegrityError) -> bool:
 @router.get("/master-catalog", response_model=List[MasterCatalogTestResponse])
 def search_master_catalog(
     search: str = "",
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    token: TokenPayload = Depends(require_lab_permission("view_tests")),
 ):
     """
     Search the global LOINC-mapped Master Catalog.

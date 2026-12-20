@@ -15,23 +15,26 @@ import {
 
 interface ReportTemplatesProps {
   labData: LabResponse;
+  canManage: boolean;
 }
 
 interface TemplateCardProps {
   template: ReportTemplatePreset;
   labName: string;
   selected: boolean;
+  canManage: boolean;
   onSelect: () => void;
   onDelete?: () => void;
 }
 
-function TemplateCard({ template, labName, selected, onSelect, onDelete }: TemplateCardProps) {
+function TemplateCard({ template, labName, selected, canManage, onSelect, onDelete }: TemplateCardProps) {
   return (
     <article className={`rounded-xl border bg-white p-3 transition-shadow ${selected ? "border-teal-600 ring-2 ring-teal-600/15 shadow-md" : "border-slate-200 hover:shadow-sm"}`}>
       <button
         type="button"
         aria-pressed={selected}
         onClick={onSelect}
+        disabled={!canManage}
         className="block w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
       >
         <div
@@ -91,7 +94,7 @@ function TemplateCard({ template, labName, selected, onSelect, onDelete }: Templ
   );
 }
 
-export function ReportTemplates({ labData }: ReportTemplatesProps) {
+export function ReportTemplates({ labData, canManage }: ReportTemplatesProps) {
   const [settings, setSettings] = useState<ReportTemplateSettings>(() =>
     normalizeReportTemplateSettings(labData.report_template_settings)
   );
@@ -202,7 +205,7 @@ export function ReportTemplates({ labData }: ReportTemplatesProps) {
             Choose a clinical report layout, create a branded variation, and configure print stationery.
           </p>
         </div>
-        <button
+        {canManage && <button
           type="button"
           onClick={() => {
             setShowCreator((visible) => !visible);
@@ -211,10 +214,10 @@ export function ReportTemplates({ labData }: ReportTemplatesProps) {
           className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
         >
           <Plus size={16} /> Add a template
-        </button>
+        </button>}
       </header>
 
-      {showCreator && (
+      {canManage && showCreator && (
         <section className="rounded-xl border border-teal-200 bg-teal-50/40 p-4">
           <h3 className="text-sm font-bold text-slate-900">Create a custom template</h3>
           <p className="mt-1 text-xs text-slate-500">
@@ -292,6 +295,7 @@ export function ReportTemplates({ labData }: ReportTemplatesProps) {
               template={template}
               labName={labData.name}
               selected={settings.selected_template_id === template.id}
+              canManage={canManage}
               onSelect={() => updateSettings({ selected_template_id: template.id })}
             />
           ))}
@@ -301,8 +305,9 @@ export function ReportTemplates({ labData }: ReportTemplatesProps) {
               template={template}
               labName={labData.name}
               selected={settings.selected_template_id === template.id}
+              canManage={canManage}
               onSelect={() => updateSettings({ selected_template_id: template.id })}
-              onDelete={() => removeCustomTemplate(template.id)}
+              onDelete={canManage ? () => removeCustomTemplate(template.id) : undefined}
             />
           ))}
         </div>
@@ -324,6 +329,7 @@ export function ReportTemplates({ labData }: ReportTemplatesProps) {
               type="checkbox"
               checked={settings.print_header}
               onChange={(event) => updateSettings({ print_header: event.target.checked })}
+              disabled={!canManage}
               className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
             />
             <span>
@@ -336,6 +342,7 @@ export function ReportTemplates({ labData }: ReportTemplatesProps) {
               type="checkbox"
               checked={settings.print_footer}
               onChange={(event) => updateSettings({ print_footer: event.target.checked })}
+              disabled={!canManage}
               className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
             />
             <span>
@@ -352,7 +359,7 @@ export function ReportTemplates({ labData }: ReportTemplatesProps) {
           {saveSuccess && <p className="text-sm font-medium text-emerald-700">Report settings saved.</p>}
           {!saveError && !saveSuccess && <p className="text-xs text-slate-500">Selected: {selectedTemplate.name}</p>}
         </div>
-        <button
+        {canManage && <button
           type="button"
           onClick={saveSettings}
           disabled={isSaving || !hasChanges}
@@ -360,7 +367,7 @@ export function ReportTemplates({ labData }: ReportTemplatesProps) {
         >
           {isSaving ? <HeartPulse size={16} className="animate-pulse" aria-hidden="true" /> : <Save size={16} />}
           Save report settings
-        </button>
+        </button>}
       </footer>
     </div>
   );

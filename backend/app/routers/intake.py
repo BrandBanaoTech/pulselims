@@ -344,7 +344,7 @@ def list_completed_intake_history(
 def get_dashboard_analytics(
     period_days: int = Query(30, ge=7, le=90),
     db: Session = Depends(get_db),
-    token: TokenPayload = Depends(require_lab_permission("view_intakes")),
+    token: TokenPayload = Depends(require_lab_permission("owner")),
 ):
     lab_id = db.execute(
         select(User.default_lab_id).where(User.id == uuid.UUID(token.sub))

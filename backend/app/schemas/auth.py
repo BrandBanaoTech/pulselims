@@ -180,6 +180,8 @@ class UserLoginData(BaseModel):
     default_lab: Optional[str] = None
     default_lab_id: Optional[UUID4] = None
     role: str = "User"
+    lab_role: str = "user"
+    is_lab_owner: bool = False
     permissions: list[str] = Field(default_factory=list)
     is_active: bool
     is_verified: bool

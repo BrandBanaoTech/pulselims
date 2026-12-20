@@ -16,12 +16,23 @@ import {
   PanelLeftClose,
   ChevronRight,
   CreditCard,
+  LifeBuoy,
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { authService } from "@/features/auth/api/auth.service";
 import { toast } from "@/lib/toast";
+import { api } from "@/lib/axios";
 import type { LabAssistantLocaleId } from "./assistant-locales";
 import type { LabAssistantCopy } from "./assistant-types";
+
+type SubscriptionAccess = {
+  access_status: "trialing" | "active" | "read_only";
+  can_write: boolean;
+  trial_ends_at: string | null;
+  trial_days_remaining: number | null;
+  plan_name: string | null;
+  period_end: string | null;
+};
 
 const LabAssistantPanel = dynamic(() => import("./LabAssistantPanel"), {
   ssr: false,
@@ -44,6 +55,7 @@ type NavigationItem = {
   name: string;
   href: string;
   icon: typeof ListPlus;
+  permission?: string;
   exact?: boolean;
   prefetch?: boolean;
 };
@@ -55,11 +67,13 @@ const MAIN_NAV: NavigationItem[] = [
     name: "Patient Intakes",
     href: "/intakes",
     icon: ListPlus,
+    permission: "view_intakes",
   },
   {
     name: "Archive Intakes",
     href: "/history",
     icon: Archive,
+    permission: "view_intakes",
     exact: true,
   },
 ];
@@ -68,6 +82,7 @@ const ANALYTICS_NAV: NavigationItem = {
   name: "Lab Analytics",
   href: "/dashboard",
   icon: LayoutDashboard,
+  permission: "owner",
   exact: true,
   prefetch: false,
 };
@@ -76,6 +91,7 @@ const SETTINGS_NAV: NavigationItem = {
   name: "Settings",
   href: "/settings",
   icon: Settings,
+  permission: "read_lab_settings",
   prefetch: false,
 };
 
@@ -83,6 +99,7 @@ const BILLING_NAV: NavigationItem = {
   name: "Billing",
   href: "/billing",
   icon: CreditCard,
+  permission: "owner",
   exact: true,
   prefetch: false,
 };
@@ -91,7 +108,45 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout } = useAuthStore();
-  const canViewIntakes = useAuthStore((state) => state.hasPermission("view_intakes"));
+  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const [subscriptionAccessState, setSubscriptionAccessState] = useState<{
+    labId: string;
+    userId: string;
+    access: SubscriptionAccess;
+  } | null>(null);
+  const isReviewOnly =
+    user?.role === "Reviewer"
+    || (hasPermission("review_reports") && !hasPermission("view_intakes"));
+  const canAccessOwnerFeatures = useAuthStore((state) => state.hasPermission("owner"));
+  const subscriptionAccess =
+    subscriptionAccessState
+    && subscriptionAccessState.labId === user?.default_lab_id
+    && subscriptionAccessState.userId === user?.id
+      ? subscriptionAccessState.access
+      : null;
+  const canAccessSettings =
+    user?.lab_role === "admin"
+    || user?.lab_role === "owner"
+    || user?.role === "Admin"
+    || user?.role === "Owner";
+  const canVisitReviewerRoute =
+    pathname === "/intakes"
+    || (/^\/reports\/[^/]+$/.test(pathname ?? ""));
+  const visibleMainNav = MAIN_NAV.filter((item) =>
+    (!isReviewOnly || item.href === "/intakes")
+    && Boolean(
+      item.permission
+      && (
+        hasPermission(item.permission)
+        || (isReviewOnly && item.href === "/intakes" && hasPermission("review_reports"))
+      ),
+    )
+  );
+  const visibleTools = [
+    ...(!isReviewOnly && canAccessOwnerFeatures ? [ANALYTICS_NAV] : []),
+    ...(!isReviewOnly && canAccessSettings ? [SETTINGS_NAV] : []),
+    ...(!isReviewOnly && canAccessOwnerFeatures ? [BILLING_NAV] : []),
+  ];
 
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const isCollapsed = useSyncExternalStore(
@@ -115,6 +170,39 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     },
     [],
   );
+
+  useEffect(() => {
+    const labId = user?.default_lab_id;
+    const userId = user?.id;
+    if (!labId || !userId) return;
+
+    let active = true;
+    api.get<SubscriptionAccess>("/billing/access")
+      .then(({ data }) => {
+        if (active) {
+          setSubscriptionAccessState({
+            labId,
+            userId,
+            access: data,
+          });
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          console.error("Could not load LabSpace subscription access.", error);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [user?.default_lab_id, user?.id]);
+
+  useEffect(() => {
+    if (isReviewOnly && !canVisitReviewerRoute) {
+      router.replace("/intakes");
+    }
+  }, [canVisitReviewerRoute, isReviewOnly, router]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -288,11 +376,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <nav aria-label="Workspace links" className="space-y-1.5">
-              {MAIN_NAV.map((item) => renderNavItem(item, false))}
+              {visibleMainNav.map((item) => renderNavItem(item, false))}
               <div className="my-3 mx-2 h-px bg-slate-200/60" />
-              {canViewIntakes && renderNavItem(ANALYTICS_NAV, false)}
-              {renderNavItem(SETTINGS_NAV, false)}
-              {renderNavItem(BILLING_NAV, false)}
+              {visibleTools.map((item) => renderNavItem(item, false))}
             </nav>
           </div>
 
@@ -360,17 +446,33 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         */}
         <div className={`flex-1 py-4 ${isCollapsed ? "overflow-visible px-2" : "overflow-y-auto px-3 no-scrollbar"}`}>
           <nav aria-label="Operations links" className="space-y-1.5">
-            {MAIN_NAV.map((item) => renderNavItem(item))}
+            {visibleMainNav.map((item) => renderNavItem(item))}
           </nav>
         </div>
 
         {/* Workspace tools (bottom pinned) */}
         <div className={`pb-4 shrink-0 ${isCollapsed ? 'px-2' : 'px-3'}`}>
           <nav aria-label="Workspace tools" className="mb-3 space-y-1.5">
-            {canViewIntakes && renderNavItem(ANALYTICS_NAV)}
-            {renderNavItem(SETTINGS_NAV)}
-            {renderNavItem(BILLING_NAV)}
+            {visibleTools.map((item) => renderNavItem(item))}
           </nav>
+
+          <button
+            ref={assistantTriggerRef}
+            type="button"
+            onClick={(event) => openAssistant(event.currentTarget)}
+            aria-label={assistantLauncherCopy.buttonLabel}
+            aria-expanded={isAssistantOpen}
+            aria-controls="lab-ai-guide-panel"
+            aria-hidden={isAssistantOpen}
+            tabIndex={isAssistantOpen ? -1 : 0}
+            title={assistantLauncherCopy.buttonLabel}
+            className={`mb-3 flex min-h-11 w-full items-center rounded-xl border border-teal-100 bg-teal-50/70 text-sm font-semibold text-teal-900 transition-colors hover:bg-teal-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+              isCollapsed ? "justify-center px-2" : "gap-3 px-3"
+            }`}
+          >
+            <LifeBuoy size={18} aria-hidden="true" />
+            {!isCollapsed && <span className="truncate">Help &amp; guidance</span>}
+          </button>
 
           {/* Premium User Profile Card */}
           <div className={`bg-slate-50 border border-slate-200/80 flex items-center transition-all duration-300 relative group/profile
@@ -425,35 +527,91 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 <span className="text-sm font-extrabold text-slate-900 truncate block">{currentWorkspaceName}</span>
               </div>
             </div>
+            <button
+              ref={assistantTriggerRef}
+              type="button"
+              onClick={(event) => openAssistant(event.currentTarget)}
+              aria-label={assistantLauncherCopy.buttonLabel}
+              aria-expanded={isAssistantOpen}
+              aria-controls="lab-ai-guide-panel"
+              aria-hidden={isAssistantOpen}
+              tabIndex={isAssistantOpen ? -1 : 0}
+              title={assistantLauncherCopy.buttonLabel}
+              className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-3 text-xs font-bold text-teal-900 hover:bg-teal-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+            >
+              <LifeBuoy size={16} aria-hidden="true" />
+              Help
+            </button>
           </div>
         </header>
 
         {/* Page Content Injection */}
         <main className="flex-1 w-full p-4 sm:p-6 lg:p-10 relative z-0">
           <div className="max-w-7xl mx-auto w-full">
-            {children}
+            {subscriptionAccess?.access_status === "read_only" && (
+              <div
+                role="alert"
+                className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+              >
+                <p>
+                  This LabSpace is read-only.{" "}
+                  {canAccessOwnerFeatures
+                    ? "An active subscription is required to make changes."
+                    : "Contact the LabSpace owner to restore write access."}
+                </p>
+                {canAccessOwnerFeatures && (
+                  <Link href="/billing" className="font-bold underline underline-offset-2">
+                    Manage subscription
+                  </Link>
+                )}
+              </div>
+            )}
+            {!isReviewOnly && subscriptionAccess?.access_status === "trialing" && (
+              <div
+                role="status"
+                className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-950"
+              >
+                <p>
+                  Free trial · {subscriptionAccess.trial_days_remaining ?? 1}{" "}
+                  {(subscriptionAccess.trial_days_remaining ?? 1) === 1 ? "day" : "days"} remaining
+                  {subscriptionAccess.trial_ends_at
+                    ? ` (ends ${new Date(subscriptionAccess.trial_ends_at).toLocaleDateString()})`
+                    : ""}
+                </p>
+                {canAccessOwnerFeatures && (
+                  <Link href="/billing" className="font-bold underline underline-offset-2">
+                    Choose a plan
+                  </Link>
+                )}
+              </div>
+            )}
+            {!isReviewOnly && subscriptionAccess?.access_status === "active" && (
+              <div
+                role="status"
+                className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700"
+              >
+                <p>
+                  Active subscription · {subscriptionAccess.plan_name ?? "LabSpace plan"}
+                  {subscriptionAccess.period_end
+                    ? ` · valid through ${new Date(subscriptionAccess.period_end).toLocaleDateString()}`
+                    : ""}
+                </p>
+                {canAccessOwnerFeatures && (
+                  <Link href="/billing" className="font-bold underline underline-offset-2">
+                    Billing
+                  </Link>
+                )}
+              </div>
+            )}
+            {isReviewOnly && !canVisitReviewerRoute ? (
+              <div role="status" className="py-16 text-center text-sm font-medium text-slate-600">
+                Opening your review queue…
+              </div>
+            ) : children}
           </div>
         </main>
 
       </div>
-      <button
-        ref={assistantTriggerRef}
-        type="button"
-        onClick={(event) => openAssistant(event.currentTarget)}
-        aria-label={assistantLauncherCopy.buttonLabel}
-        aria-expanded={isAssistantOpen}
-        aria-controls="lab-ai-guide-panel"
-        aria-hidden={isAssistantOpen}
-        tabIndex={isAssistantOpen ? -1 : 0}
-        title={assistantLauncherCopy.buttonLabel}
-        className="fixed bottom-4 right-4 z-40 inline-flex min-h-11 max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-teal-200 bg-white/95 px-4 py-2.5 text-sm font-bold text-teal-950 shadow-lg shadow-slate-900/10 backdrop-blur transition hover:-translate-y-0.5 hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 print:hidden"
-      >
-        <span className="max-w-[40vw] truncate">{assistantLauncherCopy.buttonLabel}</span>
-        <span aria-hidden="true" className="h-1 w-1 shrink-0 rounded-full bg-teal-500" />
-        <span className="hidden max-w-28 truncate text-xs font-medium text-teal-800 lg:inline">
-          {assistantLauncherCopy.agentName}
-        </span>
-      </button>
       {isAssistantOpen && (
         <LabAssistantPanel
           onClose={closeAssistant}

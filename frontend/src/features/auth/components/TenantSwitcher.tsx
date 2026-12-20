@@ -151,19 +151,17 @@ export function TenantSwitcher() {
       try {
         const data = await labService.getMyWorkspaces();
         
-        if (isMounted && data.length > 0) {
-          // 1. AUTO-SELECT LOGIC: Pick the user's lab automatically
-          // const targetLab = activeLab ? data.find(l => l.id === activeLab) || data[0] : data[0];
-          
-          // // 2. Hydrate global state if it's missing
-          // if (!activeLab || activeLab !== targetLab.id) {
-          //   setActiveLab(targetLab);
-          // }
-          
-          // setWorkspace(targetLab);
+        if (isMounted) {
+          const targetWorkspace =
+            data.find((lab) => lab.id === activeLab) ?? data[0] ?? null;
+          setWorkspace(targetWorkspace);
+          if (targetWorkspace && targetWorkspace.id !== activeLab) {
+            setActiveLab(targetWorkspace.id);
+          }
         }
       } catch (error) {
         console.error("Failed to fetch workspaces", error);
+        if (isMounted) setWorkspace(null);
       } finally {
         if (isMounted) setIsLoading(false);
       }

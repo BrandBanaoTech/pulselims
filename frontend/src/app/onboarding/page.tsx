@@ -7,10 +7,11 @@ import { useRouter } from "next/navigation";
 import { 
   Building2, ArrowRight, HeartPulse,
   Mail, Smartphone, MapPin, Map, Building, CheckCircle2,
-  AlertCircle, Lock, ChevronDown, Globe, LocateFixed, Navigation
+  AlertCircle, Lock, ChevronDown, Globe, LocateFixed, Navigation,
+  RefreshCw, UsersRound
 } from "lucide-react";
 
-import { labService } from "@/features/labs/api/lab.service";
+import { labService, type LabInvitation } from "@/features/labs/api/lab.service";
 import { isAxiosError } from "axios";
 import { useAuthStore } from "@/store/useAuthStore";
 import { AuthGuard } from "@/features/auth/components/AuthGuard";
@@ -59,7 +60,7 @@ const parseApiError = (error: unknown, fallback: string) => {
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { setActiveLab, updateUser } = useAuthStore();
+  const { setActiveLab, updateUser, user, token, _hasHydrated } = useAuthStore();
   // const setAuth = useAuthStore((state) => state.setAuth);
   const [apiError, setApiError] = useState<string | null>(null);
 
@@ -80,6 +81,10 @@ export default function OnboardingPage() {
   const [buildingInput, setBuildingInput] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [legalDocument, setLegalDocument] = useState<LegalDocumentId | null>(null);
+  const [invitations, setInvitations] = useState<LabInvitation[]>([]);
+  const [isLoadingInvitations, setIsLoadingInvitations] = useState(true);
+  const [acceptingInvitationId, setAcceptingInvitationId] = useState<string | null>(null);
+  const [invitationError, setInvitationError] = useState<string | null>(null);
 
   const {
     register,
@@ -112,6 +117,56 @@ export default function OnboardingPage() {
     setValue("address.state", "");
     setValue("address.city", "");
   }, [setValue]);
+
+  const loadInvitations = useCallback(async () => {
+    setIsLoadingInvitations(true);
+    setInvitationError(null);
+    try {
+      setInvitations(await labService.getMyInvitations());
+    } catch (error: unknown) {
+      setInvitationError(parseApiError(error, "Unable to load your lab invitations."));
+    } finally {
+      setIsLoadingInvitations(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!_hasHydrated || !token) return;
+    let active = true;
+    labService.getMyInvitations()
+      .then((nextInvitations) => {
+        if (active) setInvitations(nextInvitations);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setInvitationError(parseApiError(error, "Unable to load your lab invitations."));
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingInvitations(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [_hasHydrated, token]);
+
+  const acceptInvitation = async (invitationId: string) => {
+    setAcceptingInvitationId(invitationId);
+    setInvitationError(null);
+    try {
+      const result = await labService.acceptMyInvitation(invitationId);
+      setActiveLab(result.lab_id);
+      updateUser({ default_lab: result.lab_name, default_lab_id: result.lab_id });
+      toast.success("You joined the LabSpace", result.lab_name);
+      router.replace("/intakes");
+    } catch (error: unknown) {
+      const message = parseApiError(error, "Unable to accept this invitation.");
+      await loadInvitations();
+      setInvitationError(message);
+    } finally {
+      setAcceptingInvitationId(null);
+    }
+  };
 
   // 🚀 FIX: Sync Custom Building Input with React Hook Form (So Zod Validation Passes)
   useEffect(() => {
@@ -311,15 +366,95 @@ export default function OnboardingPage() {
           <div className="mx-auto w-16 h-16 bg-gradient-to-tr from-teal-600 to-cyan-500 rounded-2xl flex items-center justify-center shadow-xl shadow-teal-500/20 mb-5">
             <HeartPulse className="text-white" size={32} />
           </div>
-          <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight">Set up your LabSpace</h2>
+          <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight">Choose your LabSpace</h2>
           <p className="mt-2 text-sm text-slate-500 font-medium max-w-sm mx-auto leading-relaxed">
-            Add your laboratory details to start managing patient intake and reports.
+            Join a laboratory that invited you, or create a LabSpace for your own laboratory.
           </p>
         </div>
+
+        <section className="sm:mx-auto sm:w-full sm:max-w-2xl mb-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-lg shadow-slate-200/40 sm:p-8">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-teal-50 p-2 text-teal-700">
+                <UsersRound size={20} aria-hidden="true" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900">Join an existing LabSpace</h3>
+                <p className="mt-1 text-sm leading-6 text-slate-600">
+                  Accept an invitation from your laboratory. You do not need to create a lab to join one.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadInvitations()}
+              disabled={isLoadingInvitations}
+              aria-label="Refresh lab invitations"
+              className="shrink-0 rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"
+            >
+              <RefreshCw
+                size={17}
+                className={isLoadingInvitations ? "animate-spin" : ""}
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+
+          {invitationError && (
+            <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+              {invitationError}
+            </div>
+          )}
+
+          {isLoadingInvitations ? (
+            <p className="mt-5 text-sm text-slate-500">Checking for invitations…</p>
+          ) : invitations.length ? (
+            <ul className="mt-5 divide-y divide-slate-100 rounded-xl border border-slate-100">
+              {invitations.map((invitation) => (
+                <li
+                  key={invitation.id}
+                  className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div>
+                    <p className="font-semibold text-slate-900">{invitation.lab_name}</p>
+                    <p className="mt-0.5 text-xs capitalize text-slate-500">
+                      Invited as {invitation.role} · Expires{" "}
+                      {new Intl.DateTimeFormat(undefined, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      }).format(new Date(invitation.expires_at))}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void acceptInvitation(invitation.id)}
+                    disabled={acceptingInvitationId !== null}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {acceptingInvitationId === invitation.id
+                      ? <HeartPulse size={16} className="animate-pulse" aria-hidden="true" />
+                      : "Accept and join"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
+              No active invitations{user?.email ? ` for ${user.email}` : ""}. Ask the lab owner to invite this email
+              address. Once invited, you can accept here or from the secure link in the invitation email.
+            </p>
+          )}
+        </section>
 
         {/* FORM CONTAINER */}
         <div className="sm:mx-auto sm:w-full sm:max-w-2xl animate-in fade-in slide-in-from-bottom-8 duration-700">
           <div className="bg-white py-8 px-6 shadow-2xl shadow-slate-200/50 rounded-3xl sm:px-10 border border-slate-100 relative">
+            <div className="mb-6">
+              <h3 className="text-lg font-extrabold text-slate-900">Create your own LabSpace</h3>
+              <p className="mt-1 text-sm text-slate-500">
+                Choose this if you are setting up a laboratory you own or administer.
+              </p>
+            </div>
             
             {apiError && (
               <div className="mb-6 p-4 bg-red-50 text-red-700 text-sm font-bold rounded-xl border border-red-200 flex items-start gap-3 animate-in fade-in">

@@ -13,6 +13,8 @@ export interface AuthUser {
   default_lab?: string | null;
   default_lab_id?: string | null;
   role: string;
+  lab_role?: "owner" | "admin" | "reviewer" | "staff" | "user";
+  is_lab_owner?: boolean;
   permissions: string[]; // Standardized array for O(1) / O(N) access control
   theme_preference?: 'light' | 'dark' | 'system' | string;
   logo_url?: string;

@@ -29,7 +29,7 @@
     "report": "Before release, follow your lab's approved verification and quality-control process and confirm the record against validated source data. This guide cannot view or assess results. For a released report, use your authorized, audited correction or amendment workflow rather than overwriting the record.",
     "analytics": "Lab Analytics shows aggregate workload, report delivery, collections, and turnaround summaries. Use the period controls to compare activity, then download a CSV or print the summary. This guide does not read individual patient records.",
     "billing": "Open Billing to review financial activity and balances. Record a payment only after confirming the amount and payment reference, and follow your lab's policy for refunds or corrections.",
-    "settings": "Use Settings to manage the laboratory profile, test catalog, and workspace options available to your role. Confirm catalog changes with the lab's authorized reviewer before using them on live work."
+    "settings": "Use Settings to manage the laboratory profile, test catalog, and workspace options available to your role."
   },
   "actions": {
     "intake": "Open Patient Intakes",

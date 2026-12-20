@@ -33,6 +33,8 @@ export interface AuthUser {
   full_name: string;
   mobile: string | null;
   role: string;
+  lab_role?: "owner" | "admin" | "reviewer" | "staff" | "user";
+  is_lab_owner?: boolean;
   permissions: string[];
   is_active: boolean;
   is_verified: boolean;
